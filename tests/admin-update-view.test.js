@@ -22,7 +22,11 @@ test('admin update page renders detection status and update actions', async () =
         updateMode: 'docker-worker',
         statusLabel: '发现新版本',
         updateBlockedReason: '',
-        runtime: { status: 'idle', message: '执行器就绪' },
+        runtime: {
+          status: 'idle',
+          message: '执行器就绪',
+          updated_at: '2026-07-03T20:21:36Z',
+        },
       },
     },
     { views: [path.join(__dirname, '..', 'views', 'admin')] },
@@ -35,6 +39,7 @@ test('admin update page renders detection status and update actions', async () =
   assert.match(html, /Docker/);
   assert.match(html, /1111111/);
   assert.match(html, /2222222/);
+  assert.match(html, /data-update-runtime-time>2026-07-04 04:21:36<\/dd>/);
   assert.match(html, /立即更新/);
 });
 

@@ -5,6 +5,28 @@
   function text(value, fallback) {
     return value === undefined || value === null || value === '' ? fallback : value;
   }
+  function formatUpdateTime(value) {
+    const raw = String(value || '').trim();
+    if (!raw) return '';
+    if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(raw)) return raw;
+    const timestamp = Date.parse(raw);
+    if (!Number.isFinite(timestamp)) return raw;
+    try {
+      return new Intl.DateTimeFormat('sv-SE', {
+        timeZone: 'Asia/Shanghai',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+        hour12: false,
+        hourCycle: 'h23',
+      }).format(new Date(timestamp));
+    } catch {
+      return raw;
+    }
+  }
 %>
 <div
   class="admin-page update-admin-page"
@@ -57,7 +79,7 @@
       <dl class="update-info-list">
         <div><dt>任务状态</dt><dd data-update-runtime-status><%= text(runtime.status, 'unknown') %></dd></div>
         <div><dt>执行器</dt><dd data-update-worker><%= runtime.worker_ready ? '就绪' : '未就绪' %></dd></div>
-        <div><dt>更新时间</dt><dd data-update-runtime-time><%= text(runtime.updated_at, '暂无') %></dd></div>
+        <div><dt>更新时间</dt><dd data-update-runtime-time><%= text(formatUpdateTime(runtime.updated_at), '暂无') %></dd></div>
         <div><dt>目标版本</dt><dd data-update-target><%= text(runtime.target_revision ? runtime.target_revision.slice(0, 7) : '', '暂无') %></dd></div>
       </dl>
     </div>
@@ -88,6 +110,29 @@ function shortRevision(value) {
   return value ? String(value).slice(0, 7) : '未知';
 }
 
+function formatUpdateTime(value) {
+  const raw = String(value || '').trim();
+  if (!raw) return '';
+  if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(raw)) return raw;
+  const timestamp = Date.parse(raw);
+  if (!Number.isFinite(timestamp)) return raw;
+  try {
+    return new Intl.DateTimeFormat('sv-SE', {
+      timeZone: 'Asia/Shanghai',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: false,
+      hourCycle: 'h23',
+    }).format(new Date(timestamp));
+  } catch (err) {
+    return raw;
+  }
+}
+
 function renderUpdateStatus(status) {
   updateStatus = status || {};
   const runtime = updateStatus.runtime || {};
@@ -99,7 +144,7 @@ function renderUpdateStatus(status) {
   setUpdateText('[data-update-mode]', updateStatus.updateMode || 'unavailable');
   setUpdateText('[data-update-runtime-status]', runtime.status || 'unknown');
   setUpdateText('[data-update-worker]', runtime.worker_ready ? '就绪' : '未就绪');
-  setUpdateText('[data-update-runtime-time]', runtime.updated_at || '暂无');
+  setUpdateText('[data-update-runtime-time]', formatUpdateTime(runtime.updated_at) || '暂无');
   setUpdateText('[data-update-target]', shortRevision(runtime.target_revision));
   setUpdateText('[data-update-log]', runtime.log_tail || '暂无更新日志');
 
