@@ -3,22 +3,37 @@
   <div class="page-header-bar">
     <h1>Agent 运行日志</h1>
   </div>
+  <%
+    selectedAgentRoles = (typeof selectedAgentRoles !== 'undefined' && Array.isArray(selectedAgentRoles)) ? selectedAgentRoles : [];
+    var selectedAgentRoleSet = new Set(selectedAgentRoles);
+  %>
 
   <div class="admin-panel">
-    <h2>Agent 状态</h2>
+    <div class="panel-title-row">
+      <div>
+        <h2>Agent 状态</h2>
+        <p class="panel-subtle">勾选 Agent 后，下方日志仅显示已勾选 Agent；取消全部勾选则显示全部日志。</p>
+      </div>
+      <% if (selectedAgentRoles.length > 0) { %>
+        <a class="btn btn-sm btn-outline" href="/admin/logs">清空筛选</a>
+      <% } %>
+    </div>
     <% if (Object.keys(agentStatuses).length > 0) { %>
       <% var statusRoles = typeof agentRoles !== 'undefined' ? agentRoles : Object.keys(agentStatuses); %>
-      <div class="agent-status-grid">
+      <form method="GET" action="/admin/logs" class="agent-status-grid agent-filter-grid" data-agent-log-filter-form>
         <% statusRoles.forEach(function(role) { %>
           <% var s = agentStatuses[role] || { dotClass: 'dot-gray', displayText: '空闲' }; %>
           <% var statusText = s.displayText || s.current_task || '空闲'; %>
-          <div class="agent-card">
+          <% var checked = selectedAgentRoleSet.has(role); %>
+          <label class="agent-card agent-filter-card<%= checked ? ' is-selected' : '' %>" data-agent-filter-card>
+            <input type="checkbox" name="roles" value="<%= role %>" <%= checked ? 'checked' : '' %>>
+            <span class="agent-filter-check" aria-hidden="true"></span>
             <span class="status-dot <%= s.dotClass || 'dot-gray' %>"></span>
             <strong><%= (typeof agentRoleNames !== 'undefined' ? agentRoleNames[role] : role) || role %></strong>
             <span class="agent-task"><%= statusText %></span>
-          </div>
+          </label>
         <% }); %>
-      </div>
+      </form>
     <% } else { %>
       <p class="text-muted">暂无 Agent 运行记录</p>
     <% } %>
@@ -28,10 +43,14 @@
     <h2>最近日志</h2>
     <p class="text-muted" style="margin-bottom:0.75rem">
       共 <%= total %> 条日志
+      <% if (selectedAgentRoles.length > 0) { %>
+        ，仅显示已勾选 Agent
+      <% } %>
       <% if (pagination.totalItems > 0) { %>
         ，当前显示第 <%= pagination.startItem %>-<%= pagination.endItem %> 条
       <% } %>
     </p>
+    <p class="text-muted" style="margin-bottom:0.75rem">说明：AI 提供商和模型只会出现在真实 LLM 调用日志中；搜索资讯 属于搜索/RSS采集步骤，不调用文字模型，所以显示 “-” 是正常的。</p>
     <table class="admin-table">
       <thead>
         <tr>
@@ -47,7 +66,7 @@
       <tbody>
         <% if (logs.length > 0) { %>
           <% logs.forEach(function(log) { %>
-            <tr>
+            <tr data-agent-log-row data-agent-role="<%= log.agent_role || '' %>">
               <td class="td-time"><%= log.created_at || '' %></td>
               <td><span class="agent-badge"><%= (typeof agentRoleNames !== 'undefined' ? agentRoleNames[log.agent_role] : log.agent_role) || log.agent_role %></span></td>
               <td><%= log.action %></td>
@@ -66,4 +85,14 @@
 
   <%- include('../partials/pagination', { pagination: pagination, itemLabel: '条', ariaLabel: 'Agent 日志分页' }) %>
 </div>
+<script>
+(function() {
+  var form = document.querySelector('[data-agent-log-filter-form]');
+  if (!form) return;
+  form.addEventListener('change', function() {
+    if (typeof form.requestSubmit === 'function') form.requestSubmit();
+    else form.submit();
+  });
+})();
+</script>
 <%- include('layout-close') %>
