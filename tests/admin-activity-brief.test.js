@@ -1,5 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
 const path = require('node:path');
 const ejs = require('ejs');
 
@@ -138,7 +139,19 @@ test('admin dashboard renders the activity brief in a scannable summary block', 
   );
 
   assert.match(html, /系统运行简报/);
+  assert.match(html, /dashboard-hero/);
+  assert.match(html, /dashboard-workspace/);
+  assert.match(html, /dashboard-agent-strip/);
   assert.match(html, /MoA 聚合/);
   assert.match(html, /AI Agent落地复盘/);
   assert.match(html, /gpt-4\.1-mini/);
+});
+
+test('admin dashboard layout keeps overview, work area, and side tools distinct', () => {
+  const css = fs.readFileSync(path.join(__dirname, '..', 'public', 'css', 'admin.css'), 'utf8');
+
+  assert.match(css, /\.dashboard-metric-grid\s*\{[^}]*grid-template-columns:\s*repeat\(5,\s*minmax\(0,\s*1fr\)\)/s);
+  assert.match(css, /\.dashboard-workspace\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s*360px/s);
+  assert.match(css, /\.dashboard-agent-row\s*\{[^}]*grid-template-columns:\s*8px 86px 52px minmax\(0,\s*1fr\)/s);
+  assert.match(css, /@media \(max-width: 1180px\)[\s\S]*\.dashboard-workspace\s*\{\s*grid-template-columns:\s*1fr/s);
 });
