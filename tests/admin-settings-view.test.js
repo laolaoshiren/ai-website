@@ -31,6 +31,50 @@ test('admin settings page uses a readable responsive form layout', async () => {
   assert.match(html, /class="settings-form-grid"/);
   assert.match(html, /class="form-group settings-field-wide"/);
   assert.match(html, /class="settings-textarea"/);
+  assert.match(html, /data-settings-tabs/);
+  assert.match(html, /data-settings-pane="site"/);
+});
+
+test('admin settings page switches sections with folder tabs', async () => {
+  const html = await ejs.renderFile(
+    path.join(__dirname, '..', 'views', 'admin', 'settings.ejs'),
+    {
+      title: '系统设置',
+      currentPath: '/admin/settings',
+      csrfToken: 'token',
+      success: '',
+      error: '',
+      config: {
+        site_title: 'AI 纪元',
+        site_url: 'https://aiweb.bt199.com',
+        site_language: 'zh-CN',
+        tavily_api_key: 'tvly-a',
+        moa_enabled: '0',
+        image_generation_enabled: '1',
+        work_mode: 'smart',
+        rage_level: '3',
+      },
+    },
+    { views: [path.join(__dirname, '..', 'views', 'admin')] },
+  );
+
+  const dom = new JSDOM(html, {
+    runScripts: 'dangerously',
+    url: 'https://aiweb.bt199.com/admin/settings',
+  });
+  const document = dom.window.document;
+
+  assert.equal(document.querySelectorAll('[data-settings-tab]').length, 5);
+  assert.equal(document.querySelector('[data-settings-tab="site"]').getAttribute('aria-selected'), 'true');
+  assert.equal(document.querySelector('[data-settings-pane="site"]').hidden, false);
+  assert.equal(document.querySelector('[data-settings-pane="search"]').hidden, true);
+
+  document.querySelector('[data-settings-tab="search"]').click();
+
+  assert.equal(document.querySelector('[data-settings-tab="site"]').getAttribute('aria-selected'), 'false');
+  assert.equal(document.querySelector('[data-settings-tab="search"]').getAttribute('aria-selected'), 'true');
+  assert.equal(document.querySelector('[data-settings-pane="site"]').hidden, true);
+  assert.equal(document.querySelector('[data-settings-pane="search"]').hidden, false);
 });
 
 test('admin settings page exposes the MoA mode switch', async () => {
@@ -170,5 +214,7 @@ test('admin settings form CSS avoids cramped one-row fields and native bright sc
   assert.match(css, /\.settings-form-grid \{[^}]*grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\)/s);
   assert.match(css, /\.settings-field-wide \{[^}]*grid-column:\s*span 2/s);
   assert.match(css, /\.settings-textarea \{[^}]*min-height:\s*96px/s);
+  assert.match(css, /\.settings-folder-tabs \{[^}]*display:\s*flex/s);
+  assert.match(css, /\.settings-folder-tab\.is-active \{[^}]*margin-bottom:\s*-1px/s);
   assert.match(css, /\.form-group textarea \{[^}]*scrollbar-color:\s*var\(--border\)\s*#10101a/s);
 });
