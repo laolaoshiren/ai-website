@@ -28,9 +28,13 @@ test('admin settings page uses a readable responsive form layout', async () => {
     { views: [path.join(__dirname, '..', 'views', 'admin')] },
   );
 
-  assert.match(html, /class="settings-form-grid"/);
+  assert.match(html, /settings-form-grid/);
+  assert.match(html, /settings-site-form-grid/);
+  assert.match(html, /settings-field-card/);
+  assert.match(html, /settings-site-meta-grid/);
   assert.match(html, /class="form-group settings-field-wide"/);
-  assert.match(html, /class="settings-textarea"/);
+  assert.match(html, /settings-textarea/);
+  assert.match(html, /settings-save-bar/);
   assert.match(html, /data-settings-tabs/);
   assert.match(html, /data-settings-pane="site"/);
 });
@@ -213,6 +217,9 @@ test('admin settings form CSS avoids cramped one-row fields and native bright sc
 
   assert.match(css, /\.settings-form-grid \{[^}]*grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\)/s);
   assert.match(css, /\.settings-field-wide \{[^}]*grid-column:\s*span 2/s);
+  assert.match(css, /\.settings-site-form-grid \{[^}]*grid-template-columns:\s*minmax\(320px,\s*0\.82fr\)\s*minmax\(460px,\s*1\.18fr\)/s);
+  assert.match(css, /\.settings-site-meta-grid \{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s*180px/s);
+  assert.match(css, /\.settings-save-bar \{[^}]*justify-content:\s*space-between/s);
   assert.match(css, /\.settings-textarea \{[^}]*min-height:\s*96px/s);
   assert.match(css, /\.settings-folder-tabs \{[^}]*display:\s*flex/s);
   assert.match(css, /\.settings-folder-tab\.is-active \{[^}]*margin-bottom:\s*-1px/s);
