@@ -30,15 +30,33 @@
           <h2>🌐 网站设置</h2>
           <p class="text-muted">这些信息会影响前台标题、SEO 基础描述，以及 AI 规划内容时理解站点方向。</p>
         </div>
-        <div class="settings-form-grid">
-          <div class="form-group"><label>网站标题</label><input type="text" name="site_title" value="<%= config.site_title || '' %>"></div>
-          <div class="form-group settings-field-wide"><label>网站描述</label><textarea class="settings-textarea" name="site_description" rows="3"><%= config.site_description || '' %></textarea></div>
-          <div class="form-group"><label>🎯 网站主题</label><input type="text" name="site_theme" value="<%= config.site_theme || '' %>" placeholder="如: 人工智能与前端开发"></div>
-          <div class="form-group settings-field-wide"><label>📈 发展方向</label><textarea class="settings-textarea" name="site_direction" rows="3" placeholder="如: 聚焦最新 AI 工具评测"><%= config.site_direction || '' %></textarea></div>
-          <div class="form-group settings-field-wide"><label>网站地址</label><input type="url" name="site_url" value="<%= config.site_url || 'http://localhost:3000' %>"></div>
-          <div class="form-group"><label>语言</label><select name="site_language"><option value="zh-CN" <%= config.site_language === 'zh-CN' ? 'selected' : '' %>>中文</option><option value="en" <%= config.site_language === 'en' ? 'selected' : '' %>>英文</option></select></div>
+        <div class="settings-form-grid settings-site-form-grid">
+          <section class="settings-field-card">
+            <div class="settings-field-card-title">
+              <span>基础信息</span>
+              <small>前台识别与访问配置</small>
+            </div>
+            <div class="form-group"><label>网站标题</label><input type="text" name="site_title" value="<%= config.site_title || '' %>"></div>
+            <div class="form-group"><label>网站主题</label><input type="text" name="site_theme" value="<%= config.site_theme || '' %>" placeholder="如: 人工智能与前端开发"></div>
+            <div class="settings-site-meta-grid">
+              <div class="form-group settings-site-url"><label>网站地址</label><input type="url" name="site_url" value="<%= config.site_url || 'http://localhost:3000' %>"></div>
+              <div class="form-group"><label>语言</label><select name="site_language"><option value="zh-CN" <%= config.site_language === 'zh-CN' ? 'selected' : '' %>>中文</option><option value="en" <%= config.site_language === 'en' ? 'selected' : '' %>>英文</option></select></div>
+            </div>
+          </section>
+
+          <section class="settings-field-card settings-site-content-card">
+            <div class="settings-field-card-title">
+              <span>内容定位</span>
+              <small>供 SEO 和 AI 内容规划使用</small>
+            </div>
+            <div class="form-group settings-field-wide"><label>网站描述</label><textarea class="settings-textarea settings-compact-textarea" name="site_description" rows="3"><%= config.site_description || '' %></textarea></div>
+            <div class="form-group settings-field-wide"><label>发展方向</label><textarea class="settings-textarea settings-compact-textarea" name="site_direction" rows="3" placeholder="如: 聚焦最新 AI 工具评测"><%= config.site_direction || '' %></textarea></div>
+          </section>
         </div>
-        <div class="form-actions"><button type="submit" class="btn btn-primary btn-lg">💾 保存网站设置</button></div>
+        <div class="form-actions settings-save-bar">
+          <span>修改后会影响前台展示和后续 AI 规划。</span>
+          <button type="submit" class="btn btn-primary btn-lg">💾 保存网站设置</button>
+        </div>
       </form>
     </div>
 

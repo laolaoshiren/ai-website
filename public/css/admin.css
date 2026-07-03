@@ -245,6 +245,16 @@ a { color: var(--primary); text-decoration: none; }
 .settings-section-form { display: grid; gap: 1rem; }
 .settings-pane-header { display: grid; gap: 0.25rem; margin-bottom: 0.25rem; }
 .settings-pane-header h2 { margin: 0; padding: 0; border: 0; font-size: 1.08rem; }
+.settings-site-form-grid { grid-template-columns: minmax(320px, 0.82fr) minmax(460px, 1.18fr); gap: 1rem; align-items: stretch; }
+.settings-field-card { display: grid; align-content: start; gap: 0.9rem; min-width: 0; padding: 1rem; border: 1px solid var(--border); border-radius: 8px; background: #10101a; }
+.settings-field-card-title { display: flex; align-items: center; justify-content: space-between; gap: 1rem; min-height: 28px; padding-bottom: 0.7rem; border-bottom: 1px solid rgba(148,163,184,0.13); }
+.settings-field-card-title span { color: var(--text); font-size: 0.92rem; font-weight: 900; }
+.settings-field-card-title small { color: var(--text-light); font-size: 0.76rem; text-align: right; }
+.settings-site-meta-grid { display: grid; grid-template-columns: minmax(0, 1fr) 180px; gap: 0.85rem; align-items: end; }
+.settings-site-content-card { grid-template-rows: auto minmax(104px, 1fr) minmax(104px, 1fr); }
+.settings-compact-textarea { min-height: 104px; }
+.settings-save-bar { justify-content: space-between; margin-top: 0.1rem; padding-top: 1rem; border-top: 1px solid rgba(148,163,184,0.13); }
+.settings-save-bar span { color: var(--text-light); font-size: 0.82rem; }
 .settings-feature-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
 .settings-feature-box { min-width: 0; padding: 1rem; border: 1px solid var(--border); border-radius: 8px; background: #10101a; }
 .settings-feature-box h3 { margin: 0 0 0.5rem; font-size: 0.98rem; }
@@ -405,6 +415,12 @@ a { color: var(--primary); text-decoration: none; }
   .form-grid { grid-template-columns: 1fr; }
   .settings-form-grid { grid-template-columns: 1fr; }
   .settings-field-wide { grid-column: auto; }
+  .settings-site-form-grid { grid-template-columns: 1fr; }
+  .settings-site-meta-grid { grid-template-columns: 1fr; }
+  .settings-field-card-title { align-items: flex-start; flex-direction: column; gap: 0.25rem; }
+  .settings-field-card-title small { text-align: left; }
+  .settings-save-bar { align-items: stretch; flex-direction: column; }
+  .settings-save-bar .btn { justify-content: center; }
   .settings-folder-tabs { gap: 0.25rem; padding-inline: 0.6rem; }
   .settings-folder-tab { flex: 0 0 148px; min-width: 148px; padding-inline: 0.7rem; }
   .settings-tab-pane { padding: 1rem; }
