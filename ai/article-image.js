@@ -1,6 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { scoreImageModel, normalizeManualRankings } = require('./model-intelligence');
 
 const DEFAULT_IMAGE_SIZE = '1024x768';
 const DEFAULT_IMAGE_TIMEOUT_MS = 5 * 60 * 1000;
@@ -72,10 +73,70 @@ function providerHealthPenalty(provider) {
   return penalty;
 }
 
-function rankImageProviders(providers = []) {
+function normalizeImageModelKey(model) {
+  return normalizeManualRankings([model])[0] || String(model || '').trim().toLowerCase();
+}
+
+function getManualImageModelRankings(options = {}) {
+  if (Array.isArray(options.manualRankings) || typeof options.manualRankings === 'string') {
+    return normalizeManualRankings(options.manualRankings);
+  }
+  try {
+    const db = require('../db/database');
+    return normalizeManualRankings(db.getSetting('image_model_intelligence_manual_rankings') || '[]');
+  } catch {
+    return [];
+  }
+}
+
+function buildImageProviderModelCandidates(providers = [], options = {}) {
+  const manualRankings = getManualImageModelRankings(options);
+  const manualRankMap = new Map(manualRankings.map((model, index) => [model, index]));
+
   return providers
-    .slice()
-    .sort((a, b) => providerHealthPenalty(a) - providerHealthPenalty(b) || (a.request_count || 0) - (b.request_count || 0) || (a.id || 0) - (b.id || 0));
+    .filter(provider => provider && provider.enabled !== false)
+    .flatMap(provider => parseImageProviderModels(provider.model).map(model => {
+      const scores = scoreImageModel(model);
+      const key = normalizeImageModelKey(model);
+      const manualRank = manualRankMap.has(key) ? manualRankMap.get(key) : null;
+      return {
+        provider,
+        model,
+        modelKey: key,
+        scores,
+        manualRank,
+        healthPenalty: providerHealthPenalty(provider),
+      };
+    }))
+    .filter(candidate => candidate.model)
+    .sort((a, b) => {
+      const aManual = a.manualRank ?? Infinity;
+      const bManual = b.manualRank ?? Infinity;
+      if (aManual !== bManual) return aManual - bManual;
+      return b.scores.image_score - a.scores.image_score
+        || b.scores.prompt_adherence_score - a.scores.prompt_adherence_score
+        || a.healthPenalty - b.healthPenalty
+        || (a.provider.request_count || 0) - (b.provider.request_count || 0)
+        || (a.provider.id || 0) - (b.provider.id || 0);
+    });
+}
+
+function rankImageProviders(providers = [], options = {}) {
+  const bestByProvider = new Map();
+  buildImageProviderModelCandidates(providers, options).forEach(candidate => {
+    if (!bestByProvider.has(candidate.provider)) bestByProvider.set(candidate.provider, candidate);
+  });
+  return Array.from(bestByProvider.values())
+    .sort((a, b) => {
+      const aManual = a.manualRank ?? Infinity;
+      const bManual = b.manualRank ?? Infinity;
+      if (aManual !== bManual) return aManual - bManual;
+      return b.scores.image_score - a.scores.image_score
+        || a.healthPenalty - b.healthPenalty
+        || (a.provider.request_count || 0) - (b.provider.request_count || 0)
+        || (a.provider.id || 0) - (b.provider.id || 0);
+    })
+    .map(candidate => candidate.provider);
 }
 
 function classifyImageProviderError(err) {
@@ -1042,20 +1103,24 @@ function markImageProviderSuccess(provider, result = {}) {
 
 async function generateImageWithProviders(prompt, options = {}) {
   const db = require('../db/database');
-  const providers = rankImageProviders((options.providers || db.getImageProviders()).filter(p => p.enabled));
-  if (providers.length === 0) throw new Error('No enabled image providers');
+  const candidates = buildImageProviderModelCandidates((options.providers || db.getImageProviders()).filter(p => p.enabled), options);
+  if (candidates.length === 0) throw new Error('No enabled image providers');
   let lastError = null;
+  const skippedProviderIds = new Set();
 
-  for (const provider of providers) {
+  for (const candidate of candidates) {
+    const provider = candidate.provider;
+    if (provider.id && skippedProviderIds.has(provider.id)) continue;
     try {
-      const result = await callImageProvider(provider, prompt, options);
+      const result = await callImageProvider(provider, prompt, { ...options, model: candidate.model });
       if (!options.providers) db.incrementImageProviderUsage(provider.id, true);
       markImageProviderSuccess(provider, result);
       return result;
     } catch (err) {
       lastError = err;
       if (!options.providers) db.incrementImageProviderUsage(provider.id, false);
-      markImageProviderFailure(provider, err);
+      const errorType = markImageProviderFailure(provider, err);
+      if (errorType === 'auth' && provider.id) skippedProviderIds.add(provider.id);
     }
   }
 
@@ -1209,6 +1274,7 @@ module.exports = {
   normalizeImageEndpoint,
   chooseImageProviderCredential,
   rankImageProviders,
+  buildImageProviderModelCandidates,
   classifyImageProviderError,
   callImageProvider,
   isImageGenerationAvailable,

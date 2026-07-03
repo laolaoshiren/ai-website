@@ -18,7 +18,7 @@ const { listFrontendThemes, resolveFrontendTheme, isValidFrontendTheme } = requi
 const { BACKUP_SECTIONS, buildBackupZip, inspectBackupInput, normalizeSections, restoreBackup } = require('../utils/admin-backup');
 const { parseMultipartForm } = require('../utils/multipart-form');
 const selfUpdate = require('../utils/self-update');
-const { buildModelRankingRows, normalizeManualRankings } = require('../ai/model-intelligence');
+const { buildModelRankingRows, buildImageModelRankingRows, normalizeManualRankings } = require('../ai/model-intelligence');
 const { withAgentLogContext } = require('../ai/agent-log-context');
 
 // ============ 常量 ============
@@ -54,6 +54,10 @@ function normalizePositiveSetting(value, fallback, min = 0, max = 100000) {
 
 function getManualModelRankingsSetting() {
   return normalizeManualRankings(db.getSetting('model_intelligence_manual_rankings') || '[]');
+}
+
+function getManualImageModelRankingsSetting() {
+  return normalizeManualRankings(db.getSetting('image_model_intelligence_manual_rankings') || '[]');
 }
 
 function getModelRankingSnapshot() {
@@ -485,12 +489,16 @@ router.post('/work-mode', requireCsrf, (req, res) => {
 // ============ AI 模型排行 ============
 router.get('/model-rankings', (req, res) => {
   const manualRankings = getManualModelRankingsSetting();
+  const imageManualRankings = getManualImageModelRankingsSetting();
   const rankingSnapshot = getModelRankingSnapshot();
   const rows = buildModelRankingRows(db.getAIProviders(), { manualRankings, rankingSnapshot });
+  const imageRows = buildImageModelRankingRows(db.getImageProviders(), { manualRankings: imageManualRankings });
   res.render('admin/model-rankings', {
     title: '模型排行',
     rows,
+    imageRows,
     manualRankings,
+    imageManualRankings,
     rankingSnapshot,
     csrfToken: req.session?.csrf || '',
     success: req.query.success,
@@ -500,20 +508,26 @@ router.get('/model-rankings', (req, res) => {
 
 router.post('/model-rankings/save', requireCsrf, (req, res) => {
   const requestedOrder = normalizeManualRankings(req.body.model_order || '');
+  const requestedImageOrder = normalizeManualRankings(req.body.image_model_order || '');
   const availableRows = buildModelRankingRows(db.getAIProviders());
+  const availableImageRows = buildImageModelRankingRows(db.getImageProviders());
   const availableKeys = new Set(availableRows.map(row => row.key));
+  const availableImageKeys = new Set(availableImageRows.map(row => row.key));
   const order = requestedOrder.filter(model => availableKeys.has(model));
+  const imageOrder = requestedImageOrder.filter(model => availableImageKeys.has(model));
 
-  if (order.length === 0) {
-    return res.redirect('/admin/model-rankings?error=' + encodeURIComponent('没有可保存的模型排序，请先添加可用文字 AI 提供商'));
+  if (order.length === 0 && imageOrder.length === 0) {
+    return res.redirect('/admin/model-rankings?error=' + encodeURIComponent('没有可保存的模型排序，请先添加并启用文字或生图 AI 提供商'));
   }
 
-  db.setSetting('model_intelligence_manual_rankings', JSON.stringify(order));
-  res.redirect('/admin/model-rankings?success=' + encodeURIComponent('模型人工排序已保存，后续审核模型选择将优先遵守该顺序'));
+  if (order.length > 0) db.setSetting('model_intelligence_manual_rankings', JSON.stringify(order));
+  if (imageOrder.length > 0) db.setSetting('image_model_intelligence_manual_rankings', JSON.stringify(imageOrder));
+  res.redirect('/admin/model-rankings?success=' + encodeURIComponent('模型人工排序已保存，后续文字审核和文章配图会优先遵守该顺序'));
 });
 
 router.post('/model-rankings/reset', requireCsrf, (req, res) => {
   db.setSetting('model_intelligence_manual_rankings', '[]');
+  db.setSetting('image_model_intelligence_manual_rankings', '[]');
   res.redirect('/admin/model-rankings?success=' + encodeURIComponent('已恢复自动模型排行'));
 });
 
