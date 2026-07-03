@@ -229,6 +229,29 @@ a { color: var(--primary); text-decoration: none; }
 .form-group textarea::-webkit-scrollbar-track { background: #10101a; border-radius: 999px; }
 .form-group textarea::-webkit-scrollbar-thumb { background: var(--border); border-radius: 999px; border: 2px solid #10101a; }
 .settings-textarea { min-height: 96px; line-height: 1.55; }
+.settings-page { padding-bottom: 4rem; }
+.settings-tabbed-panel { padding: 0; overflow: visible; border: 1px solid var(--border); }
+.settings-folder-tabs { display: flex; align-items: flex-end; gap: 0.35rem; padding: 0.75rem 1rem 0; border-bottom: 1px solid var(--border); background: #10101a; overflow-x: auto; scrollbar-width: thin; scrollbar-color: var(--border) #10101a; }
+.settings-folder-tabs::-webkit-scrollbar { height: 8px; }
+.settings-folder-tabs::-webkit-scrollbar-track { background: #10101a; }
+.settings-folder-tabs::-webkit-scrollbar-thumb { background: var(--border); border-radius: 999px; }
+.settings-folder-tab { position: relative; display: inline-flex; align-items: center; justify-content: space-between; gap: 0.75rem; min-width: 164px; min-height: 48px; padding: 0.78rem 1rem 0.72rem; border: 1px solid var(--border); border-bottom: 0; border-radius: 8px 8px 0 0; background: #11111c; color: var(--text-light); cursor: pointer; font: inherit; font-size: 0.88rem; font-weight: 900; white-space: nowrap; transition: background 0.15s, border-color 0.15s, color 0.15s, transform 0.15s; }
+.settings-folder-tab::before { content: ""; position: absolute; left: 14px; top: -7px; width: 58px; height: 8px; border: 1px solid var(--border); border-bottom: 0; border-radius: 6px 6px 0 0; background: inherit; }
+.settings-folder-tab:hover { color: #dbeafe; border-color: rgba(96,165,250,0.34); background: #151525; transform: translateY(-1px); }
+.settings-folder-tab.is-active { z-index: 2; margin-bottom: -1px; color: #eff6ff; border-color: rgba(96,165,250,0.42); background: #141420; box-shadow: 0 -10px 24px rgba(0,0,0,0.14); }
+.settings-folder-tab strong { display: inline-flex; align-items: center; justify-content: center; min-width: 28px; height: 24px; padding: 0 0.45rem; border-radius: 999px; background: rgba(96,165,250,0.14); color: #bfdbfe; font-size: 0.74rem; }
+.settings-tab-pane[hidden] { display: none; }
+.settings-tab-pane { padding: 1.25rem; background: #141420; }
+.settings-section-form { display: grid; gap: 1rem; }
+.settings-pane-header { display: grid; gap: 0.25rem; margin-bottom: 0.25rem; }
+.settings-pane-header h2 { margin: 0; padding: 0; border: 0; font-size: 1.08rem; }
+.settings-feature-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
+.settings-feature-box { min-width: 0; padding: 1rem; border: 1px solid var(--border); border-radius: 8px; background: #10101a; }
+.settings-feature-box h3 { margin: 0 0 0.5rem; font-size: 0.98rem; }
+.settings-feature-box .text-muted { margin-bottom: 0.9rem; line-height: 1.55; }
+.settings-feature-fields { margin-top: 1rem; }
+.toggle-row { display: flex; align-items: center; gap: 0.75rem; min-height: 34px; color: var(--text); font-weight: 700; }
+.toggle-row input { width: 18px; height: 18px; accent-color: var(--primary); }
 .form-group input::placeholder, .form-group textarea::placeholder { color: #64748b; }
 .form-group input:focus, .form-group textarea:focus, .form-group select:focus { outline: none; border-color: var(--primary); box-shadow: 0 0 0 3px rgba(37,99,235,0.1); }
 .form-group small { font-size: 0.78rem; color: var(--text-light); }
@@ -382,6 +405,12 @@ a { color: var(--primary); text-decoration: none; }
   .form-grid { grid-template-columns: 1fr; }
   .settings-form-grid { grid-template-columns: 1fr; }
   .settings-field-wide { grid-column: auto; }
+  .settings-folder-tabs { gap: 0.25rem; padding-inline: 0.6rem; }
+  .settings-folder-tab { flex: 0 0 148px; min-width: 148px; padding-inline: 0.7rem; }
+  .settings-tab-pane { padding: 1rem; }
+  .settings-feature-grid { grid-template-columns: 1fr; }
+  .tavily-key-card { align-items: stretch; flex-direction: column; }
+  .tavily-key-actions { justify-content: flex-start; }
   .providers-grid { grid-template-columns: 1fr; }
   .model-ranking-summary { grid-template-columns: 1fr; }
   .model-ranking-folder-tabs { gap: 0.25rem; padding-inline: 0.6rem; }
@@ -403,6 +432,7 @@ a { color: var(--primary); text-decoration: none; }
   .pagination-button { flex: 1 1 120px; }
   .pagination-pages { order: 3; width: 100%; }
   .pagination-summary { order: 4; }
+  .mode-switch { grid-template-columns: 1fr; }
 }
 
 /* Mode Switch */

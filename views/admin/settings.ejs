@@ -1,176 +1,221 @@
 <%- include('layout-open') %>
-<div class="admin-page">
+<div class="admin-page settings-page">
   <div class="page-header-bar"><h1>⚙️ 系统设置</h1></div>
   <% if (typeof success !== 'undefined' && success) { %><div class="alert alert-success">✅ <%= success %></div><% } %>
   <% if (typeof error !== 'undefined' && error) { %><div class="alert alert-error">❌ <%= error %></div><% } %>
 
-  <form method="POST" action="/admin/settings">
-      <input type="hidden" name="csrf_token" value="<%= csrfToken %>">
-    <div class="admin-panel">
-      <h2>🌐 网站设置</h2>
-      <div class="settings-form-grid">
-        <div class="form-group"><label>网站标题</label><input type="text" name="site_title" value="<%= config.site_title || '' %>"></div>
-        <div class="form-group settings-field-wide"><label>网站描述</label><textarea class="settings-textarea" name="site_description" rows="3"><%= config.site_description || '' %></textarea></div>
-        <div class="form-group"><label>🎯 网站主题</label><input type="text" name="site_theme" value="<%= config.site_theme || '' %>" placeholder="如: 人工智能与前端开发"></div>
-        <div class="form-group settings-field-wide"><label>📈 发展方向</label><textarea class="settings-textarea" name="site_direction" rows="3" placeholder="如: 聚焦最新 AI 工具评测"><%= config.site_direction || '' %></textarea></div>
-        <div class="form-group settings-field-wide"><label>网站地址</label><input type="url" name="site_url" value="<%= config.site_url || 'http://localhost:3000' %>"></div>
-        <div class="form-group"><label>语言</label><select name="site_language"><option value="zh-CN" <%= config.site_language === 'zh-CN' ? 'selected' : '' %>>中文</option><option value="en" <%= config.site_language === 'en' ? 'selected' : '' %>>英文</option></select></div>
-      </div>
+  <section class="admin-panel settings-tabbed-panel" data-settings-tabs-root>
+    <div class="settings-folder-tabs" role="tablist" aria-label="系统设置分类" data-settings-tabs>
+      <button type="button" id="settings-tab-site" class="settings-folder-tab is-active" role="tab" aria-selected="true" data-settings-tab="site" data-settings-target="site">
+        <span>网站设置</span><strong>基础</strong>
+      </button>
+      <button type="button" id="settings-tab-search" class="settings-folder-tab" role="tab" aria-selected="false" data-settings-tab="search" data-settings-target="search">
+        <span>搜索引擎</span><strong>Tavily</strong>
+      </button>
+      <button type="button" id="settings-tab-ai" class="settings-folder-tab" role="tab" aria-selected="false" data-settings-tab="ai" data-settings-target="ai">
+        <span>AI 功能</span><strong>MoA</strong>
+      </button>
+      <button type="button" id="settings-tab-work" class="settings-folder-tab" role="tab" aria-selected="false" data-settings-tab="work" data-settings-target="work">
+        <span>工作模式</span><strong>调度</strong>
+      </button>
+      <button type="button" id="settings-tab-security" class="settings-folder-tab" role="tab" aria-selected="false" data-settings-tab="security" data-settings-target="security">
+        <span>安全</span><strong>密码</strong>
+      </button>
     </div>
 
-    <div class="admin-panel" style="margin-top:1.5rem">
-      <h2>🔍 Tavily 搜索引擎</h2>
-      <p class="text-muted" style="margin-bottom:1rem">Tavily 是专业搜索引擎 API，配置后搜索结果更精准。不配置也不影响正常运行——系统默认使用 DuckDuckGo + Bing 等免费搜索引擎。免费额度：每月 1000 次搜索。<a href="https://tavily.com" target="_blank">获取 Key →</a></p>
-      <%
-        var tavilyKeyText = config.tavily_api_key || '';
-        var tavilyKeyCount = tavilyKeyText.split(/[\n,]+/).map(function(k){ return k.trim(); }).filter(Boolean).length;
-      %>
-      <div class="tavily-key-card">
-        <div>
-          <div class="tavily-key-count"><strong id="tavilyKeyCount"><%= tavilyKeyCount %></strong> 个 Key</div>
-          <p class="text-muted">系统会按轮询方式自动负载均衡，单个 Key 失败时会尝试下一个。</p>
+    <div class="settings-tab-pane is-active" role="tabpanel" aria-labelledby="settings-tab-site" data-settings-pane="site">
+      <form method="POST" action="/admin/settings" class="settings-section-form">
+        <input type="hidden" name="csrf_token" value="<%= csrfToken %>">
+        <div class="settings-pane-header">
+          <h2>🌐 网站设置</h2>
+          <p class="text-muted">这些信息会影响前台标题、SEO 基础描述，以及 AI 规划内容时理解站点方向。</p>
         </div>
-        <div class="tavily-key-actions">
-          <button type="button" class="btn btn-outline" onclick="openTavilyKeysModal()">管理 Key</button>
-          <button
-            type="button"
-            class="btn btn-primary"
-            id="tavilyValidateBtn"
-            data-test-url="/admin/settings/tavily/test"
-            data-csrf-token="<%= csrfToken %>"
-          >一键验证</button>
+        <div class="settings-form-grid">
+          <div class="form-group"><label>网站标题</label><input type="text" name="site_title" value="<%= config.site_title || '' %>"></div>
+          <div class="form-group settings-field-wide"><label>网站描述</label><textarea class="settings-textarea" name="site_description" rows="3"><%= config.site_description || '' %></textarea></div>
+          <div class="form-group"><label>🎯 网站主题</label><input type="text" name="site_theme" value="<%= config.site_theme || '' %>" placeholder="如: 人工智能与前端开发"></div>
+          <div class="form-group settings-field-wide"><label>📈 发展方向</label><textarea class="settings-textarea" name="site_direction" rows="3" placeholder="如: 聚焦最新 AI 工具评测"><%= config.site_direction || '' %></textarea></div>
+          <div class="form-group settings-field-wide"><label>网站地址</label><input type="url" name="site_url" value="<%= config.site_url || 'http://localhost:3000' %>"></div>
+          <div class="form-group"><label>语言</label><select name="site_language"><option value="zh-CN" <%= config.site_language === 'zh-CN' ? 'selected' : '' %>>中文</option><option value="en" <%= config.site_language === 'en' ? 'selected' : '' %>>英文</option></select></div>
         </div>
-      </div>
-      <div id="tavilyTestResult" class="tavily-test-result" hidden></div>
-      <div id="tavilyKeysModal" class="admin-modal" hidden>
-        <div class="admin-modal-backdrop" onclick="closeTavilyKeysModal()"></div>
-        <div class="admin-modal-panel" role="dialog" aria-modal="true" aria-labelledby="tavilyKeysTitle">
-          <div class="admin-modal-header">
-            <h3 id="tavilyKeysTitle">Tavily API Keys</h3>
-            <button type="button" class="modal-close" onclick="closeTavilyKeysModal()">×</button>
+        <div class="form-actions"><button type="submit" class="btn btn-primary btn-lg">💾 保存网站设置</button></div>
+      </form>
+    </div>
+
+    <div class="settings-tab-pane" role="tabpanel" aria-labelledby="settings-tab-search" data-settings-pane="search" hidden>
+      <form method="POST" action="/admin/settings" class="settings-section-form">
+        <input type="hidden" name="csrf_token" value="<%= csrfToken %>">
+        <div class="settings-pane-header">
+          <h2>🔍 Tavily 搜索引擎</h2>
+          <p class="text-muted">Tavily 是专业搜索引擎 API，配置后搜索结果更精准。不配置也不影响正常运行，系统默认使用 DuckDuckGo + Bing 等免费搜索引擎。免费额度：每月 1000 次搜索。<a href="https://tavily.com" target="_blank">获取 Key →</a></p>
+        </div>
+        <%
+          var tavilyKeyText = config.tavily_api_key || '';
+          var tavilyKeyCount = tavilyKeyText.split(/[\n,]+/).map(function(k){ return k.trim(); }).filter(Boolean).length;
+        %>
+        <div class="tavily-key-card">
+          <div>
+            <div class="tavily-key-count"><strong id="tavilyKeyCount"><%= tavilyKeyCount %></strong> 个 Key</div>
+            <p class="text-muted">系统会按轮询方式自动负载均衡，单个 Key 失败时会尝试下一个。</p>
           </div>
-          <div class="form-group">
-            <label>一行一个 Key</label>
-            <textarea class="settings-textarea tavily-key-textarea" id="tavilyKeysInput" name="tavily_api_key" rows="9" placeholder="tvly-xxx&#10;tvly-yyy"><%= tavilyKeyText %></textarea>
-            <small>可直接粘贴多行；点击保存 Key 后立即生效。</small>
-          </div>
-          <div class="form-actions">
+          <div class="tavily-key-actions">
+            <button type="button" class="btn btn-outline" onclick="openTavilyKeysModal()">管理 Key</button>
             <button
               type="button"
               class="btn btn-primary"
-              id="tavilyApplyBtn"
-              data-save-url="/admin/settings/tavily/save"
+              id="tavilyValidateBtn"
+              data-test-url="/admin/settings/tavily/test"
               data-csrf-token="<%= csrfToken %>"
-              onclick="applyTavilyKeysModal()"
-            >保存 Key</button>
-            <button type="button" class="btn btn-outline" onclick="closeTavilyKeysModal()">取消</button>
+            >一键验证</button>
           </div>
         </div>
-      </div>
+        <div id="tavilyTestResult" class="tavily-test-result" hidden></div>
+        <div id="tavilyKeysModal" class="admin-modal" hidden>
+          <div class="admin-modal-backdrop" onclick="closeTavilyKeysModal()"></div>
+          <div class="admin-modal-panel" role="dialog" aria-modal="true" aria-labelledby="tavilyKeysTitle">
+            <div class="admin-modal-header">
+              <h3 id="tavilyKeysTitle">Tavily API Keys</h3>
+              <button type="button" class="modal-close" onclick="closeTavilyKeysModal()">×</button>
+            </div>
+            <div class="form-group">
+              <label>一行一个 Key</label>
+              <textarea class="settings-textarea tavily-key-textarea" id="tavilyKeysInput" name="tavily_api_key" rows="9" placeholder="tvly-xxx&#10;tvly-yyy"><%= tavilyKeyText %></textarea>
+              <small>可直接粘贴多行；点击保存 Key 后立即生效。</small>
+            </div>
+            <div class="form-actions">
+              <button
+                type="button"
+                class="btn btn-primary"
+                id="tavilyApplyBtn"
+                data-save-url="/admin/settings/tavily/save"
+                data-csrf-token="<%= csrfToken %>"
+                onclick="applyTavilyKeysModal()"
+              >保存 Key</button>
+              <button type="button" class="btn btn-outline" onclick="closeTavilyKeysModal()">取消</button>
+            </div>
+          </div>
+        </div>
+        <div class="form-actions"><button type="submit" class="btn btn-primary btn-lg">💾 保存搜索设置</button></div>
+      </form>
     </div>
 
-    <div class="admin-panel" style="margin-top:1.5rem">
-      <h2>MoA 模型协作</h2>
-      <p class="text-muted" style="margin-bottom:1rem">开启后，文章生成和去 AI 味重写会尝试多个模型并行产出候选稿，再由聚合模型综合为最终结果。MoA 失败时会自动回退到现有单模型流程；关闭后保持当前逻辑不变。</p>
-      <input type="hidden" name="moa_enabled" value="0">
-      <label class="toggle-row" style="display:flex;align-items:center;gap:0.75rem">
-        <input type="checkbox" name="moa_enabled" value="1" <%= config.moa_enabled === '1' ? 'checked' : '' %>>
-        <span>启用 MoA 多模型协作模式</span>
-      </label>
+    <div class="settings-tab-pane" role="tabpanel" aria-labelledby="settings-tab-ai" data-settings-pane="ai" hidden>
+      <form method="POST" action="/admin/settings" class="settings-section-form">
+        <input type="hidden" name="csrf_token" value="<%= csrfToken %>">
+        <div class="settings-pane-header">
+          <h2>AI 功能</h2>
+          <p class="text-muted">控制高阶 AI 协作和文章配图能力。关闭后系统会回到更稳的基础流程。</p>
+        </div>
+        <div class="settings-feature-grid">
+          <section class="settings-feature-box">
+            <h3>MoA 模型协作</h3>
+            <p class="text-muted">开启后，文章生成和去 AI 味重写会尝试多个模型并行产出候选稿，再由聚合模型综合为最终结果。MoA 失败时会自动回退到现有单模型流程。</p>
+            <input type="hidden" name="moa_enabled" value="0">
+            <label class="toggle-row">
+              <input type="checkbox" name="moa_enabled" value="1" <%= config.moa_enabled === '1' ? 'checked' : '' %>>
+              <span>启用 MoA 多模型协作模式</span>
+            </label>
+          </section>
+
+          <section class="settings-feature-box">
+            <h3>文章配图</h3>
+            <p class="text-muted">开启后，系统会在文章通过质量审核后自动判断是否需要配图。只有生图提供商可用且图片审核通过时，才会写入文章封面；失败会自动降级为无图文章。</p>
+            <input type="hidden" name="image_generation_enabled" value="0">
+            <label class="toggle-row">
+              <input type="checkbox" name="image_generation_enabled" value="1" <%= config.image_generation_enabled === '1' ? 'checked' : '' %>>
+              <span>启用文章自动配图</span>
+            </label>
+            <div class="form-grid settings-feature-fields">
+              <div class="form-group">
+                <label>本地图片保留天数</label>
+                <input type="number" name="image_cleanup_keep_days" min="1" max="3650" value="<%= config.image_cleanup_keep_days || '180' %>">
+                <small>清理逻辑会保留仍被文章引用的图片。</small>
+              </div>
+              <div class="form-group">
+                <label>本地图片容量上限 MB</label>
+                <input type="number" name="image_cleanup_max_mb" min="50" max="102400" value="<%= config.image_cleanup_max_mb || '2048' %>">
+                <small>超过上限时优先清理未引用的旧图片。</small>
+              </div>
+            </div>
+          </section>
+        </div>
+        <div class="form-actions"><button type="submit" class="btn btn-primary btn-lg">💾 保存 AI 设置</button></div>
+      </form>
     </div>
 
-    <div class="admin-panel" style="margin-top:1.5rem">
-      <h2>文章配图</h2>
-      <p class="text-muted" style="margin-bottom:1rem">开启后，系统会在文章通过质量审核后自动判断是否需要配图。只有生图提供商可用且图片审核通过时，才会写入文章封面；失败会自动降级为无图文章。</p>
-      <input type="hidden" name="image_generation_enabled" value="0">
-      <label class="toggle-row" style="display:flex;align-items:center;gap:0.75rem;margin-bottom:1rem">
-        <input type="checkbox" name="image_generation_enabled" value="1" <%= config.image_generation_enabled === '1' ? 'checked' : '' %>>
-        <span>启用文章自动配图</span>
-      </label>
-      <div class="form-grid">
-        <div class="form-group">
-          <label>本地图片保留天数</label>
-          <input type="number" name="image_cleanup_keep_days" min="1" max="3650" value="<%= config.image_cleanup_keep_days || '180' %>">
-          <small>清理逻辑会保留仍被文章引用的图片。</small>
+    <div class="settings-tab-pane" role="tabpanel" aria-labelledby="settings-tab-work" data-settings-pane="work" hidden>
+      <form method="POST" action="/admin/work-mode" id="workModeForm" class="settings-section-form">
+        <input type="hidden" name="csrf_token" value="<%= csrfToken %>">
+        <div class="settings-pane-header">
+          <h2>⚡ 工作模式</h2>
+          <p class="text-muted">控制自治任务的运行节奏。智能模式适合稳定日常运行，狂暴模式适合快速补内容。</p>
         </div>
-        <div class="form-group">
-          <label>本地图片容量上限 MB</label>
-          <input type="number" name="image_cleanup_max_mb" min="50" max="102400" value="<%= config.image_cleanup_max_mb || '2048' %>">
-          <small>超过上限时优先清理未引用的旧图片。</small>
+        <%
+          var currentMode = config.work_mode || 'smart';
+          var currentLevel = parseInt(config.rage_level) || 3;
+        %>
+        <div class="mode-switch">
+          <div class="mode-card <%= currentMode === 'smart' ? 'mode-active' : '' %>" onclick="selectMode('smart')">
+            <div class="mode-icon">🧠</div>
+            <div class="mode-name">智能模式</div>
+            <div class="mode-desc">按定时任务调度，每天固定时间工作，省资源</div>
+          </div>
+          <div class="mode-card <%= currentMode === 'rage' ? 'mode-active' : '' %>" onclick="selectMode('rage')">
+            <div class="mode-icon">🔥</div>
+            <div class="mode-name">狂暴模式</div>
+            <div class="mode-desc">AI 无休止持续工作，多线程并发生成内容</div>
+          </div>
         </div>
-      </div>
-    </div>
+        <input type="hidden" name="work_mode" id="work_mode" value="<%= currentMode %>">
 
-    <div class="form-actions"><button type="submit" class="btn btn-primary btn-lg">💾 保存设置</button></div>
-  </form>
-
-  <!-- 工作模式独立表单 -->
-  <form method="POST" action="/admin/work-mode" style="margin-top:1.5rem" id="workModeForm">
-      <input type="hidden" name="csrf_token" value="<%= csrfToken %>">
-    <div class="admin-panel">
-      <h2>⚡ 工作模式</h2>
-      <%
-        var currentMode = config.work_mode || 'smart';
-        var currentLevel = parseInt(config.rage_level) || 3;
-      %>
-      <div class="mode-switch">
-        <div class="mode-card <%= currentMode === 'smart' ? 'mode-active' : '' %>" onclick="selectMode('smart')">
-          <div class="mode-icon">🧠</div>
-          <div class="mode-name">智能模式</div>
-          <div class="mode-desc">按定时任务调度，每天固定时间工作，省资源</div>
+        <div id="rage-settings" style="margin-top:1.5rem; <%= currentMode === 'rage' ? '' : 'display:none' %>">
+          <label style="font-weight:600;margin-bottom:0.75rem;display:block">🔥 狂暴档位：<span id="level-display" style="color:var(--primary)"><%= currentLevel %></span> / 10</label>
+          <input type="range" name="rage_level" id="rage_level" min="1" max="10" value="<%= currentLevel %>" oninput="document.getElementById('level-display').textContent=this.value" style="width:100%;accent-color:var(--primary)">
+          <div class="mode-level-desc" id="level-desc">
+            <% if (currentLevel <= 2) { %>
+              🟢 低速 — 1-2 个编辑并发，适合低频更新
+            <% } else if (currentLevel <= 5) { %>
+              🟡 中速 — 3-5 个编辑并发，持续高频产出
+            <% } else if (currentLevel <= 8) { %>
+              🟠 高速 — 6-8 个编辑并发，大量内容爆发
+            <% } else { %>
+              🔴 极速 — 9-10 个编辑并发，全速内容轰炸
+            <% } %>
+          </div>
+          <p class="text-muted" style="margin-top:0.5rem">档位越高，并发越多，AI 调用越频繁。建议根据 API 额度选择。</p>
         </div>
-        <div class="mode-card <%= currentMode === 'rage' ? 'mode-active' : '' %>" onclick="selectMode('rage')">
-          <div class="mode-icon">🔥</div>
-          <div class="mode-name">狂暴模式</div>
-          <div class="mode-desc">AI 无休止持续工作，多线程并发生成内容</div>
-        </div>
-      </div>
-      <input type="hidden" name="work_mode" id="work_mode" value="<%= currentMode %>">
 
-      <div id="rage-settings" style="margin-top:1.5rem; <%= currentMode === 'rage' ? '' : 'display:none' %>">
-        <label style="font-weight:600;margin-bottom:0.75rem;display:block">🔥 狂暴档位：<span id="level-display" style="color:var(--primary)"><%= currentLevel %></span> / 10</label>
-        <input type="range" name="rage_level" id="rage_level" min="1" max="10" value="<%= currentLevel %>" oninput="document.getElementById('level-display').textContent=this.value" style="width:100%;accent-color:var(--primary)">
-        <div class="mode-level-desc" id="level-desc">
-          <% if (currentLevel <= 2) { %>
-            🟢 低速 — 1-2 个编辑并发，适合低频更新
-          <% } else if (currentLevel <= 5) { %>
-            🟡 中速 — 3-5 个编辑并发，持续高频产出
-          <% } else if (currentLevel <= 8) { %>
-            🟠 高速 — 6-8 个编辑并发，大量内容爆发
-          <% } else { %>
-            🔴 极速 — 9-10 个编辑并发，全速内容轰炸
+        <div class="form-actions" style="margin-top:1rem">
+          <button type="submit" class="btn btn-primary btn-lg">⚡ 应用模式</button>
+          <% if (currentMode === 'rage') { %>
+            <button type="button" class="btn btn-outline btn-lg" onclick="switchToSmart()">🧠 切回智能模式</button>
           <% } %>
         </div>
-        <p class="text-muted" style="margin-top:0.5rem">档位越高，并发越多，AI 调用越频繁。建议根据 API 额度选择。</p>
-      </div>
-
-      <div class="form-actions" style="margin-top:1rem">
-        <button type="submit" class="btn btn-primary btn-lg">⚡ 应用模式</button>
-        <% if (currentMode === 'rage') { %>
-          <button type="button" class="btn btn-outline btn-lg" onclick="switchToSmart()">🧠 切回智能模式</button>
-        <% } %>
-      </div>
+      </form>
     </div>
-  </form>
 
-  <form method="POST" action="/admin/change-password" style="margin-top:1.5rem">
-      <input type="hidden" name="csrf_token" value="<%= csrfToken %>">
-    <div class="admin-panel">
-      <h2>🔒 修改密码</h2>
-      <div class="form-grid">
-        <div class="form-group"><label>原密码</label><input type="password" name="old_password" required></div>
-        <div class="form-group"><label>新密码</label><input type="password" name="new_password" required></div>
-      </div>
-      <div class="form-actions"><button type="submit" class="btn btn-outline">🔒 修改密码</button></div>
+    <div class="settings-tab-pane" role="tabpanel" aria-labelledby="settings-tab-security" data-settings-pane="security" hidden>
+      <form method="POST" action="/admin/change-password" class="settings-section-form">
+        <input type="hidden" name="csrf_token" value="<%= csrfToken %>">
+        <div class="settings-pane-header">
+          <h2>🔒 修改密码</h2>
+          <p class="text-muted">只修改后台登录密码，不影响 AI Provider、Tavily Key 或站点内容。</p>
+        </div>
+        <div class="form-grid">
+          <div class="form-group"><label>原密码</label><input type="password" name="old_password" required></div>
+          <div class="form-group"><label>新密码</label><input type="password" name="new_password" required></div>
+        </div>
+        <div class="form-actions"><button type="submit" class="btn btn-outline">🔒 修改密码</button></div>
+      </form>
     </div>
-  </form>
+  </section>
 </div>
-<%- include('layout-close') %>
+
 <script>
 function selectMode(mode) {
   document.getElementById('work_mode').value = mode;
   document.querySelectorAll('.mode-card').forEach(function(c) { c.classList.remove('mode-active'); });
-  event.currentTarget.classList.add('mode-active');
+  if (typeof event !== 'undefined' && event.currentTarget) event.currentTarget.classList.add('mode-active');
   document.getElementById('rage-settings').style.display = mode === 'rage' ? '' : 'none';
 }
 function switchToSmart() {
@@ -296,4 +341,55 @@ document.getElementById('tavilyValidateBtn')?.addEventListener('click', async fu
     button.disabled = false;
   }
 });
+
+(function() {
+  var tabs = Array.prototype.slice.call(document.querySelectorAll('[data-settings-tab]'));
+  var panes = Array.prototype.slice.call(document.querySelectorAll('[data-settings-pane]'));
+  if (!tabs.length || !panes.length) return;
+
+  function hasPane(target) {
+    return panes.some(function(pane) { return pane.dataset.settingsPane === target; });
+  }
+
+  function activateSettingsTab(target, persist) {
+    var next = hasPane(target) ? target : 'site';
+    tabs.forEach(function(tab) {
+      var active = tab.dataset.settingsTarget === next;
+      tab.classList.toggle('is-active', active);
+      tab.setAttribute('aria-selected', active ? 'true' : 'false');
+      tab.tabIndex = active ? 0 : -1;
+    });
+    panes.forEach(function(pane) {
+      var active = pane.dataset.settingsPane === next;
+      pane.classList.toggle('is-active', active);
+      pane.hidden = !active;
+    });
+    if (persist) {
+      try { localStorage.setItem('admin-settings-active-tab', next); } catch (err) {}
+      if (history && history.replaceState) history.replaceState(null, '', '#settings-' + next);
+    }
+  }
+
+  tabs.forEach(function(tab, index) {
+    tab.addEventListener('click', function() {
+      activateSettingsTab(tab.dataset.settingsTarget || 'site', true);
+    });
+    tab.addEventListener('keydown', function(evt) {
+      if (!['ArrowLeft', 'ArrowRight'].includes(evt.key)) return;
+      evt.preventDefault();
+      var offset = evt.key === 'ArrowRight' ? 1 : -1;
+      var nextTab = tabs[(index + offset + tabs.length) % tabs.length];
+      nextTab.focus();
+      activateSettingsTab(nextTab.dataset.settingsTarget || 'site', true);
+    });
+  });
+
+  var hashTarget = window.location.hash && window.location.hash.indexOf('#settings-') === 0
+    ? window.location.hash.replace('#settings-', '')
+    : '';
+  var savedTarget = '';
+  try { savedTarget = localStorage.getItem('admin-settings-active-tab') || ''; } catch (err) {}
+  activateSettingsTab(hashTarget || savedTarget || 'site', false);
+})();
 </script>
+<%- include('layout-close') %>
