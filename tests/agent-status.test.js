@@ -1,5 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 
 const { AGENT_ROLES, AGENT_ROLE_NAMES, buildAgentStatuses } = require('../routes/agent-status');
 
@@ -35,6 +37,16 @@ test('includes every built-in agent role with readable Chinese names', () => {
   assert.equal(statuses.image_reviewer.displayText, '空闲');
   assert.equal(statuses.model_ranker.roleName, '模型排行员');
   assert.equal(statuses.model_ranker.displayText, '空闲');
+});
+
+test('polish workflows write logs to the polisher role', () => {
+  const adminSource = fs.readFileSync(path.join(__dirname, '..', 'routes', 'admin.js'), 'utf8');
+  const writerSource = fs.readFileSync(path.join(__dirname, '..', 'ai', 'writer.js'), 'utf8');
+
+  assert.match(adminSource, /logAgent\('polisher', '润色文章'/);
+  assert.doesNotMatch(adminSource, /logAgent\('editor', '润色文章'/);
+  assert.match(writerSource, /logAgent\('polisher', '去AI味/);
+  assert.doesNotMatch(writerSource, /logAgent\('editor', '去AI味/);
 });
 
 test('derives visible agent status from latest logs instead of stale idle state', () => {

@@ -1,5 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 
 const db = require('../db/database');
 
@@ -202,6 +204,16 @@ test('repairs missing default model ranking update schedule for existing databas
   assert.ok(scan);
   assert.equal(scan.enabled, 1);
   assert.equal(scan.cron_expr, '0 5 * * 0');
+});
+
+test('agent logs retain enough history for low-frequency agents', () => {
+  assert.ok(db.AGENT_LOG_RETENTION_LIMIT >= 5000);
+});
+
+test('scheduler runs cron jobs in Beijing time', () => {
+  const source = fs.readFileSync(path.join(__dirname, '..', 'scheduler', 'index.js'), 'utf8');
+  assert.match(source, /const SCHEDULER_TIMEZONE = 'Asia\/Shanghai'/);
+  assert.match(source, /timezone:\s*SCHEDULER_TIMEZONE/);
 });
 
 test('article outcome logs do not approve unpublished drafts', () => {

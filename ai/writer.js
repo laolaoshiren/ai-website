@@ -208,11 +208,11 @@ async function generateArticle(page) {
   const finalData = prepared.article;
   const reviewerLogMeta = buildReviewerLogMeta(prepared.meta);
   if (prepared.meta.style_status === 'rewritten') {
-    logAgent('editor', '去AI味重写', 'success', `已重写: ${finalData.title} (${prepared.meta.style_score}分)`, reviewerLogMeta);
+    logAgent('polisher', '去AI味重写', 'success', `已重写: ${finalData.title} (${prepared.meta.style_score}分)`, reviewerLogMeta);
   } else if (!prepared.publishable) {
-    logAgent('editor', '去AI味质检', 'failed', `未达标，保留待写重试: ${finalData.title} (${prepared.meta.style_score}分)`, reviewerLogMeta);
+    logAgent('polisher', '去AI味质检', 'failed', `未达标，保留待写重试: ${finalData.title} (${prepared.meta.style_score}分)`, reviewerLogMeta);
   } else {
-    logAgent('editor', '去AI味质检', 'success', `通过: ${finalData.title} (${prepared.meta.style_score}分)`, reviewerLogMeta);
+    logAgent('polisher', '去AI味质检', 'success', `通过: ${finalData.title} (${prepared.meta.style_score}分)`, reviewerLogMeta);
   }
 
   // 渲染

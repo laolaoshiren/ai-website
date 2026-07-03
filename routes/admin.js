@@ -793,7 +793,7 @@ router.post('/articles/:id/polish', requireCsrf, async (req, res) => {
     const article = db.getPageById(parseInt(req.params.id));
     if (!article) return res.redirect('/admin/articles?error=' + encodeURIComponent('文章不存在'));
     const { callAIForJSON } = require('../ai/client');
-    const polishLogId = db.logAgent('editor', '润色文章', 'running', `润色: ${article.title}`);
+    const polishLogId = db.logAgent('polisher', '润色文章', 'running', `润色: ${article.title}`);
     const { data } = await withAgentLogContext(polishLogId, () => callAIForJSON([
       { role: 'system', content: '你是专业的内容编辑。请润色以下文章，使其更专业、更有深度、更易读。保持原文结构和核心观点，但提升文字质量和信息密度。以 JSON 格式返回。' },
       { role: 'user', content: `请润色以下文章（当前日期：${new Date().toLocaleDateString('zh-CN')}）：\n\n标题：${article.title}\n\n${article.content_md}\n\n返回 JSON: {"title":"润色后标题","summary":"润色后摘要","content_md":"润色后全文","seo_title":"SEO标题","seo_description":"SEO描述"}` }
@@ -802,10 +802,10 @@ router.post('/articles/:id/polish', requireCsrf, async (req, res) => {
     const { createDOMPurify } = require('../ai/utils');
     const DOMPurify = createDOMPurify();
     db.updatePage(article.id, { title: data.title || article.title, summary: data.summary || article.summary, content_md: data.content_md || article.content_md, content_html: DOMPurify.sanitize(marked(data.content_md || article.content_md)), seo_title: data.seo_title || article.seo_title, seo_description: data.seo_description || article.seo_description });
-    db.logAgent('editor', '润色文章', 'success', `完成: ${article.title}`);
+    db.logAgent('polisher', '润色文章', 'success', `完成: ${article.title}`);
     res.redirect('/admin/articles/' + article.id + '/edit?success=' + encodeURIComponent('润色完成'));
   } catch (err) {
-    db.logAgent('editor', '润色文章', 'failed', err.message);
+    db.logAgent('polisher', '润色文章', 'failed', err.message);
     res.redirect('/admin/articles?error=' + encodeURIComponent('润色失败: ' + err.message));
   }
 });
