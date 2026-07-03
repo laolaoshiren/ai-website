@@ -159,6 +159,15 @@ a { color: var(--primary); text-decoration: none; }
 .model-ranking-summary strong { display: block; color: var(--text); font-size: 1.05rem; overflow-wrap: anywhere; }
 .model-ranking-summary small { display: block; margin-top: 0.2rem; color: var(--text-light); font-size: 0.78rem; }
 .model-ranking-panel { padding: 0; overflow: hidden; border: 1px solid var(--border); }
+.model-ranking-tabbed-panel { overflow: visible; }
+.model-ranking-folder-tabs { display: flex; align-items: flex-end; gap: 0.35rem; padding: 0.75rem 1rem 0; border-bottom: 1px solid var(--border); background: #10101a; }
+.model-ranking-folder-tab { position: relative; display: inline-flex; align-items: center; justify-content: space-between; gap: 0.75rem; min-width: 180px; min-height: 48px; padding: 0.78rem 1rem 0.72rem; border: 1px solid var(--border); border-bottom: 0; border-radius: 8px 8px 0 0; background: #11111c; color: var(--text-light); cursor: pointer; font: inherit; font-size: 0.88rem; font-weight: 900; transition: background 0.15s, border-color 0.15s, color 0.15s, transform 0.15s; }
+.model-ranking-folder-tab::before { content: ""; position: absolute; left: 14px; top: -7px; width: 58px; height: 8px; border: 1px solid var(--border); border-bottom: 0; border-radius: 6px 6px 0 0; background: inherit; }
+.model-ranking-folder-tab:hover { color: #dbeafe; border-color: rgba(96,165,250,0.34); background: #151525; transform: translateY(-1px); }
+.model-ranking-folder-tab.is-active { z-index: 2; margin-bottom: -1px; color: #eff6ff; border-color: rgba(96,165,250,0.42); background: #141420; box-shadow: 0 -10px 24px rgba(0,0,0,0.14); }
+.model-ranking-folder-tab strong { display: inline-flex; align-items: center; justify-content: center; min-width: 28px; height: 24px; padding: 0 0.45rem; border-radius: 999px; background: rgba(96,165,250,0.14); color: #bfdbfe; font-size: 0.78rem; }
+.model-ranking-pane[hidden] { display: none; }
+.model-ranking-pane { background: #141420; }
 .model-ranking-panel .panel-title-row { margin: 0; padding: 1.25rem; border-bottom: 1px solid var(--border); background: #141420; }
 .model-ranking-panel .panel-title-row h2 { margin: 0 0 0.2rem; }
 .model-ranking-list { display: grid; gap: 0.65rem; padding: 1rem 1.25rem 1.25rem; }
@@ -366,6 +375,8 @@ a { color: var(--primary); text-decoration: none; }
   .settings-field-wide { grid-column: auto; }
   .providers-grid { grid-template-columns: 1fr; }
   .model-ranking-summary { grid-template-columns: 1fr; }
+  .model-ranking-folder-tabs { gap: 0.25rem; padding-inline: 0.6rem; }
+  .model-ranking-folder-tab { flex: 1 1 0; min-width: 0; padding-inline: 0.7rem; }
   .model-ranking-row { grid-template-columns: 34px 38px minmax(0, 1fr); align-items: start; }
   .model-score-grid, .model-rank-meta { grid-column: 1 / -1; justify-items: stretch; }
   .brief-moa-card { grid-template-columns: 1fr; }

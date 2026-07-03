@@ -74,12 +74,25 @@ test('admin model rankings page renders draggable manual ranking form', async ()
   const document = dom.window.document;
 
   assert.ok(document.querySelector('form[action="/admin/model-rankings/save"]'));
+  assert.ok(document.querySelector('[data-model-ranking-tabs]'));
+  assert.equal(document.querySelectorAll('[data-model-ranking-tab]').length, 2);
+  assert.equal(document.querySelectorAll('.model-ranking-panel').length, 1);
+  assert.equal(document.querySelectorAll('[data-model-ranking-pane]').length, 2);
   assert.ok(document.querySelector('[data-model-ranking-list]'));
   assert.ok(document.querySelector('[data-image-model-ranking-list]'));
   assert.equal(document.querySelectorAll('[data-model-ranking-row][draggable="true"]').length, 2);
   assert.equal(document.querySelectorAll('[data-image-model-ranking-row][draggable="true"]').length, 2);
   assert.equal(document.querySelector('input[name="model_order"]').value, 'gemini-2.5-pro,claude-4.8-opus');
   assert.equal(document.querySelector('input[name="image_model_order"]').value, 'gpt-image-2,agnes-image-2.1-flash');
+  assert.equal(document.querySelector('[data-model-ranking-tab="text"]').getAttribute('aria-selected'), 'true');
+  assert.equal(document.querySelector('[data-model-ranking-pane="text"]').hidden, false);
+  assert.equal(document.querySelector('[data-model-ranking-pane="image"]').hidden, true);
+
+  document.querySelector('[data-model-ranking-tab="image"]').click();
+  assert.equal(document.querySelector('[data-model-ranking-tab="text"]').getAttribute('aria-selected'), 'false');
+  assert.equal(document.querySelector('[data-model-ranking-tab="image"]').getAttribute('aria-selected'), 'true');
+  assert.equal(document.querySelector('[data-model-ranking-pane="text"]').hidden, true);
+  assert.equal(document.querySelector('[data-model-ranking-pane="image"]').hidden, false);
   assert.match(html, /拖动/);
   assert.match(html, /人工排序优先/);
   assert.match(html, /生图模型/);
