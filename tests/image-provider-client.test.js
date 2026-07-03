@@ -149,3 +149,53 @@ test('image provider test validates the generated image without exposing keys', 
   assert.equal(result.model, 'agnes-image-2.1-flash');
   assert.doesNotMatch(JSON.stringify(result), /secret-key/);
 });
+
+test('image generation tries stronger image models before lower ranked fallbacks', async () => {
+  const { generateImageWithProviders, resetImageProviderKeyCursor } = require('../ai/article-image');
+  resetImageProviderKeyCursor();
+  const requestedModels = [];
+
+  const result = await generateImageWithProviders(
+    'editorial image prompt',
+    {
+      providers: [
+        {
+          id: 11,
+          name: 'OpenAI Image',
+          base_url: 'https://api.openai.com/v1',
+          api_key: 'openai-key',
+          model: 'dall-e-2,gpt-image-2',
+          enabled: true,
+        },
+        {
+          id: 12,
+          name: 'Agnes',
+          base_url: 'https://apihub.agnes-ai.com/v1',
+          api_key: 'agnes-key',
+          model: 'agnes-image-2.1-flash',
+          enabled: true,
+        },
+      ],
+      attemptsPerKey: 1,
+      fetchImpl: async (url, init) => {
+        const body = JSON.parse(init.body);
+        requestedModels.push(body.model);
+        if (body.model === 'gpt-image-2') {
+          return {
+            ok: false,
+            status: 503,
+            text: async () => JSON.stringify({ error: { message: 'temporarily unavailable' } }),
+          };
+        }
+        return {
+          ok: true,
+          json: async () => ({ data: [{ b64_json: pngBase64() }] }),
+        };
+      },
+    },
+  );
+
+  assert.deepEqual(requestedModels.slice(0, 2), ['gpt-image-2', 'agnes-image-2.1-flash']);
+  assert.equal(result.provider, 'Agnes');
+  assert.equal(result.model, 'agnes-image-2.1-flash');
+});

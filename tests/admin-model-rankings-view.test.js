@@ -43,7 +43,28 @@ test('admin model rankings page renders draggable manual ranking form', async ()
       success: '',
       error: '',
       rows,
+      imageRows: [
+        {
+          key: 'gpt-image-2',
+          model: 'gpt-image-2',
+          providers: ['OpenAI Image'],
+          scores: { image_score: 980, prompt_adherence_score: 970, visual_quality_score: 985, typography_score: 900 },
+          manual_rank: null,
+          confidence: 'seeded',
+          source: 'auto',
+        },
+        {
+          key: 'agnes-image-2.1-flash',
+          model: 'agnes-image-2.1-flash',
+          providers: ['Agnes'],
+          scores: { image_score: 755, prompt_adherence_score: 745, visual_quality_score: 760, typography_score: 680 },
+          manual_rank: 1,
+          confidence: 'seeded',
+          source: 'manual',
+        },
+      ],
       manualRankings: ['gemini-2.5-pro'],
+      imageManualRankings: ['agnes-image-2.1-flash'],
       rankingSnapshot: { updated_at: '2026-06-30 12:00:00', source: 'openrouter' },
     },
     { views: [path.join(__dirname, '..', 'views', 'admin')] },
@@ -54,10 +75,15 @@ test('admin model rankings page renders draggable manual ranking form', async ()
 
   assert.ok(document.querySelector('form[action="/admin/model-rankings/save"]'));
   assert.ok(document.querySelector('[data-model-ranking-list]'));
+  assert.ok(document.querySelector('[data-image-model-ranking-list]'));
   assert.equal(document.querySelectorAll('[data-model-ranking-row][draggable="true"]').length, 2);
+  assert.equal(document.querySelectorAll('[data-image-model-ranking-row][draggable="true"]').length, 2);
   assert.equal(document.querySelector('input[name="model_order"]').value, 'gemini-2.5-pro,claude-4.8-opus');
+  assert.equal(document.querySelector('input[name="image_model_order"]').value, 'gpt-image-2,agnes-image-2.1-flash');
   assert.match(html, /拖动/);
   assert.match(html, /人工排序优先/);
+  assert.match(html, /生图模型/);
+  assert.match(html, /图片质量/);
 });
 
 test('admin routes include model ranking GET, save, and reset endpoints', () => {
@@ -67,4 +93,5 @@ test('admin routes include model ranking GET, save, and reset endpoints', () => 
   assert.match(adminRoute, /router\.post\('\/model-rankings\/save'/);
   assert.match(adminRoute, /router\.post\('\/model-rankings\/reset'/);
   assert.match(adminRoute, /model_intelligence_manual_rankings/);
+  assert.match(adminRoute, /image_model_intelligence_manual_rankings/);
 });

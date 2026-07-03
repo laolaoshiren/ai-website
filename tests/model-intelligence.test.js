@@ -130,3 +130,28 @@ test('OpenRouter model list can update known ranking metadata without network in
   assert.equal(result.models[0].id, 'anthropic/claude-4.9-opus');
   assert.ok(result.models[0].scores.general_score > result.models[1].scores.general_score);
 });
+
+test('image model scoring ranks stronger image generators above weaker fallbacks', () => {
+  const { scoreImageModel, compareImageModels } = require('../ai/model-intelligence');
+
+  assert.ok(scoreImageModel('gpt-image-2').image_score > scoreImageModel('gpt-image-1').image_score);
+  assert.ok(scoreImageModel('imagen-4.0-ultra-generate-001').image_score > scoreImageModel('imagen-3').image_score);
+  assert.ok(scoreImageModel('agnes-image-2.1-flash').image_score > scoreImageModel('dall-e-2').image_score);
+  assert.equal(compareImageModels('gpt-image-2', 'gpt-image-1') > 0, true);
+});
+
+test('image model ranking rows keep manual order ahead of automatic image scores', () => {
+  const { buildImageModelRankingRows } = require('../ai/model-intelligence');
+  const rows = buildImageModelRankingRows(
+    [
+      { id: 1, name: 'OpenAI Image', enabled: true, model: 'gpt-image-2,dall-e-3' },
+      { id: 2, name: 'Agnes', enabled: true, model: 'agnes-image-2.1-flash' },
+    ],
+    { manualRankings: ['agnes-image-2.1-flash'] },
+  );
+
+  assert.equal(rows[0].model, 'agnes-image-2.1-flash');
+  assert.equal(rows[0].manual_rank, 1);
+  assert.equal(rows[1].model, 'gpt-image-2');
+  assert.ok(rows[1].scores.image_score > rows[2].scores.image_score);
+});

@@ -35,6 +35,40 @@ const KNOWN_MODEL_OVERRIDES = [
   { pattern: /qwen3.*7b|qwen.*7b/i, base: 740, reasoning: 735, writing: 745, vision: 680 },
 ];
 
+const IMAGE_MODEL_OVERRIDES = [
+  { pattern: /gpt[-_ ]?image[-_ ]?2/i, image: 990, prompt: 985, visual: 990, typography: 955 },
+  { pattern: /reve.*(?:image)?.*2|reve.*2/i, image: 980, prompt: 975, visual: 980, typography: 940 },
+  { pattern: /nano[-_ ]?banana.*pro|gemini.*(?:image|nano).*pro/i, image: 970, prompt: 975, visual: 960, typography: 925 },
+  { pattern: /imagen[-_ ]?4.*ultra|imagen.*4.*ultra/i, image: 965, prompt: 955, visual: 970, typography: 915 },
+  { pattern: /gpt[-_ ]?image[-_ ]?1\.5/i, image: 955, prompt: 950, visual: 955, typography: 925 },
+  { pattern: /imagen[-_ ]?4|imagen.*4/i, image: 945, prompt: 935, visual: 950, typography: 900 },
+  { pattern: /gpt[-_ ]?image[-_ ]?1/i, image: 935, prompt: 930, visual: 935, typography: 895 },
+  { pattern: /flux.*kontext.*max/i, image: 925, prompt: 925, visual: 920, typography: 855 },
+  { pattern: /flux.*kontext.*pro/i, image: 910, prompt: 910, visual: 905, typography: 845 },
+  { pattern: /ideogram.*(?:3|v3)/i, image: 900, prompt: 890, visual: 900, typography: 910 },
+  { pattern: /seedream.*(?:4|4\.0)/i, image: 895, prompt: 885, visual: 900, typography: 850 },
+  { pattern: /seedream.*(?:3|3\.0)/i, image: 875, prompt: 865, visual: 875, typography: 830 },
+  { pattern: /qwen.*image/i, image: 870, prompt: 865, visual: 865, typography: 845 },
+  { pattern: /imagen[-_ ]?3|imagen.*3/i, image: 850, prompt: 835, visual: 850, typography: 780 },
+  { pattern: /dall[-_ ]?e[-_ ]?3/i, image: 830, prompt: 810, visual: 835, typography: 760 },
+  { pattern: /agnes[-_ ]?image.*2\.1/i, image: 755, prompt: 745, visual: 760, typography: 680 },
+  { pattern: /dall[-_ ]?e[-_ ]?2/i, image: 610, prompt: 590, visual: 610, typography: 520 },
+];
+
+const IMAGE_SEEDED_FAMILIES = [
+  { pattern: /gpt.*image|openai.*image/i, image: 900, prompt: 895, visual: 900, typography: 870 },
+  { pattern: /imagen|nano[-_ ]?banana|google.*image/i, image: 895, prompt: 890, visual: 900, typography: 850 },
+  { pattern: /reve/i, image: 890, prompt: 885, visual: 890, typography: 850 },
+  { pattern: /flux|black[-_ ]?forest/i, image: 870, prompt: 860, visual: 870, typography: 780 },
+  { pattern: /ideogram/i, image: 860, prompt: 850, visual: 860, typography: 880 },
+  { pattern: /seedream|bytedance|doubao/i, image: 850, prompt: 840, visual: 850, typography: 780 },
+  { pattern: /qwen.*image|wanx|tongyi/i, image: 835, prompt: 830, visual: 830, typography: 790 },
+  { pattern: /stable[-_ ]?diffusion|sdxl|stability/i, image: 805, prompt: 790, visual: 810, typography: 690 },
+  { pattern: /midjourney/i, image: 860, prompt: 820, visual: 890, typography: 700 },
+  { pattern: /minimax|hunyuan|kolors/i, image: 805, prompt: 790, visual: 805, typography: 700 },
+  { pattern: /agnes/i, image: 740, prompt: 730, visual: 745, typography: 650 },
+];
+
 function normalizeModelName(modelName = '') {
   return String(modelName || '')
     .trim()
@@ -121,6 +155,12 @@ function seededBase(name) {
   return SEEDED_FAMILIES.find(item => item.pattern.test(name)) || { base: 700, reasoning: 700, writing: 700, vision: 600 };
 }
 
+function imageSeededBase(name) {
+  const override = IMAGE_MODEL_OVERRIDES.find(item => item.pattern.test(name));
+  if (override) return override;
+  return IMAGE_SEEDED_FAMILIES.find(item => item.pattern.test(name)) || { image: 700, prompt: 700, visual: 700, typography: 620 };
+}
+
 function clampScore(value) {
   return Math.max(100, Math.min(1200, Math.round(value)));
 }
@@ -144,6 +184,25 @@ function scoreModel(modelName = '', extra = {}) {
   };
 }
 
+function scoreImageModel(modelName = '', extra = {}) {
+  const normalized = normalizeModelName(modelName);
+  const base = imageSeededBase(normalized);
+  const adjustment = versionBonus(normalized) + tierAdjustment(normalized);
+  const isReferenceOrEditHint = /edit|kontext|reference|inpaint|outpaint|control|composition/i.test(normalized);
+  const referenceBonus = isReferenceOrEditHint ? 18 : 0;
+
+  return {
+    model: String(modelName || ''),
+    normalized,
+    image_score: clampScore((base.image ?? 700) + adjustment + referenceBonus + Number(extra.image_score || 0)),
+    prompt_adherence_score: clampScore((base.prompt ?? base.image ?? 700) + adjustment + referenceBonus + Number(extra.prompt_adherence_score || 0)),
+    visual_quality_score: clampScore((base.visual ?? base.image ?? 700) + adjustment + Number(extra.visual_quality_score || 0)),
+    typography_score: clampScore((base.typography ?? 620) + Math.floor(adjustment / 2) + Number(extra.typography_score || 0)),
+    freshness_score: clampScore(650 + versionBonus(normalized) * 4 + Number(extra.freshness_score || 0)),
+    confidence: extra.confidence || (IMAGE_MODEL_OVERRIDES.some(item => item.pattern.test(normalized)) ? 'seeded' : 'inferred'),
+  };
+}
+
 function capabilityScore(scores, capability = 'general') {
   if (capability === 'reasoning') return scores.reasoning_score;
   if (capability === 'writing') return scores.writing_score;
@@ -153,6 +212,10 @@ function capabilityScore(scores, capability = 'general') {
 
 function compareModels(a, b, capability = 'general') {
   return capabilityScore(scoreModel(a), capability) - capabilityScore(scoreModel(b), capability);
+}
+
+function compareImageModels(a, b) {
+  return scoreImageModel(a).image_score - scoreImageModel(b).image_score;
 }
 
 function modelVisionSupported(provider, model) {
@@ -222,6 +285,54 @@ function buildModelRankingRows(providers = [], options = {}) {
     if (aManual !== bManual) return aManual - bManual;
     return b.scores.general_score - a.scores.general_score
       || b.scores.reasoning_score - a.scores.reasoning_score
+      || a.model.localeCompare(b.model);
+  });
+}
+
+function buildImageModelRankingRows(providers = [], options = {}) {
+  const manualRankMap = buildManualRankMap(options.manualRankings);
+  const rows = new Map();
+
+  providers
+    .filter(provider => provider && provider.enabled !== false)
+    .forEach(provider => {
+      parseDelimitedList(provider.model).forEach(model => {
+        const key = normalizeModelName(model);
+        if (!key) return;
+        const scores = scoreImageModel(model);
+        const existing = rows.get(key);
+        if (existing) {
+          if (!existing.providers.includes(provider.name)) existing.providers.push(provider.name);
+          existing.provider_ids.push(provider.id);
+          if (scores.image_score > existing.scores.image_score) {
+            existing.model = model;
+            existing.scores = scores;
+            existing.confidence = scores.confidence;
+          }
+          return;
+        }
+
+        const manualIndex = manualRankMap.has(key) ? manualRankMap.get(key) : null;
+        rows.set(key, {
+          key,
+          model,
+          providers: provider.name ? [provider.name] : [],
+          provider_ids: [provider.id],
+          scores,
+          manual_rank: manualIndex === null ? null : manualIndex + 1,
+          confidence: scores.confidence,
+          source: manualIndex === null ? 'auto' : 'manual',
+        });
+      });
+    });
+
+  return Array.from(rows.values()).sort((a, b) => {
+    const aManual = a.manual_rank ?? Infinity;
+    const bManual = b.manual_rank ?? Infinity;
+    if (aManual !== bManual) return aManual - bManual;
+    return b.scores.image_score - a.scores.image_score
+      || b.scores.prompt_adherence_score - a.scores.prompt_adherence_score
+      || b.scores.visual_quality_score - a.scores.visual_quality_score
       || a.model.localeCompare(b.model);
   });
 }
@@ -299,9 +410,12 @@ async function updateModelRankingsFromOpenRouter(options = {}) {
 module.exports = {
   DEFAULT_OPENROUTER_MODELS_URL,
   scoreModel,
+  scoreImageModel,
   compareModels,
+  compareImageModels,
   expandProviderModelCandidates,
   buildModelRankingRows,
+  buildImageModelRankingRows,
   normalizeManualRankings,
   selectReviewerModel,
   updateModelRankingsFromOpenRouter,
