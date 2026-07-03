@@ -8,6 +8,7 @@ const { logArticleOutcome } = require('./article-outcome');
 const { withAgentLogContext } = require('../ai/agent-log-context');
 
 const cronJobs = [];
+const SCHEDULER_TIMEZONE = 'Asia/Shanghai';
 
 function aiMeta(result = {}) {
   return { provider: result.provider || '', model: result.model || '' };
@@ -213,6 +214,8 @@ function startScheduler() {
       } catch (err) {
         console.error(`定时任务 ${schedule.task_type} 失败:`, err.message);
       }
+    }, {
+      timezone: SCHEDULER_TIMEZONE,
     });
     cronJobs.push(job);
     console.log(`  ✅ ${schedule.task_type}: ${schedule.cron_expr} (${schedule.description})`);

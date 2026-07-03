@@ -45,6 +45,7 @@ function _invalidateCache() {
 // ============ E+F) Analytics 常量 ============
 const ANALYTICS_MAX = 10000;
 const ANALYTICS_KEEP = 5000;
+const AGENT_LOG_RETENTION_LIMIT = 5000;
 const ALLOWED_EVENT_TYPES = new Set(['pageview', 'time_on_page', 'scroll_depth']);
 
 const DEFAULT_DATA = {
@@ -435,8 +436,9 @@ function logAgent(agentRole, action, status, detail, meta) {
   return withLock(() => {
     const log = { id: nextId('agent_logs'), agent_role: agentRole, action, status, detail: detail || '', meta: meta || null, created_at: now() };
     getDb().agent_logs.push(log);
-    // 保留最近 500 条
-    if (getDb().agent_logs.length > 500) getDb().agent_logs = getDb().agent_logs.slice(-500);
+    if (getDb().agent_logs.length > AGENT_LOG_RETENTION_LIMIT) {
+      getDb().agent_logs = getDb().agent_logs.slice(-AGENT_LOG_RETENTION_LIMIT);
+    }
     scheduleSave();
     return log.id;
   });
@@ -795,5 +797,6 @@ module.exports = {
   getSchedules, updateScheduleLastRun, getScheduleByType, addSchedule, updateSchedule, deleteSchedule,
   saveTemplateHistory, getLatestTemplateHistory, clearAllContent,
   getAds, getActiveAds, addAd, updateAd, deleteAd,
-  getFriendLinks, getActiveFriendLinks, addFriendLink, updateFriendLink, deleteFriendLink
+  getFriendLinks, getActiveFriendLinks, addFriendLink, updateFriendLink, deleteFriendLink,
+  AGENT_LOG_RETENTION_LIMIT
 };
