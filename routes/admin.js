@@ -52,6 +52,25 @@ function normalizePositiveSetting(value, fallback, min = 0, max = 100000) {
   return String(Math.max(min, Math.min(max, num)));
 }
 
+function normalizeAgentRoleFilter(query = {}, allowedRoles = AGENT_ROLES) {
+  const raw = query.roles;
+  const values = Array.isArray(raw) ? raw : String(raw || '').split(',');
+  const allowed = new Set(allowedRoles || []);
+  const seen = new Set();
+  return values
+    .flatMap(value => String(value || '').split(','))
+    .map(value => value.trim())
+    .filter(value => {
+      if (!value || !allowed.has(value) || seen.has(value)) return false;
+      seen.add(value);
+      return true;
+    });
+}
+
+function buildAgentLogPaginationQuery(selectedAgentRoles = []) {
+  return selectedAgentRoles.length > 0 ? { roles: selectedAgentRoles.join(',') } : {};
+}
+
 function getManualModelRankingsSetting() {
   return normalizeManualRankings(db.getSetting('model_intelligence_manual_rankings') || '[]');
 }
@@ -819,16 +838,21 @@ router.post('/schedules/:id/delete', requireCsrf, (req, res) => {
 router.get('/logs', (req, res) => {
   const limit = 30;
   const allLogs = db.getAgentLogs(9999);
-  const total = allLogs.length;
+  const selectedAgentRoles = normalizeAgentRoleFilter(req.query, AGENT_ROLES);
+  const filteredLogs = selectedAgentRoles.length > 0
+    ? allLogs.filter(log => selectedAgentRoles.includes(log.agent_role))
+    : allLogs;
+  const total = filteredLogs.length;
   const pagination = buildPagination({
     totalItems: total,
     requestedPage: req.query.page,
     perPage: limit,
     basePath: '/admin/logs',
+    query: buildAgentLogPaginationQuery(selectedAgentRoles),
   });
-  const logs = enrichAgentLogsAI(allLogs.slice(pagination.offset, pagination.offset + pagination.perPage));
+  const logs = enrichAgentLogsAI(filteredLogs.slice(pagination.offset, pagination.offset + pagination.perPage));
   const agentStatuses = buildAgentStatuses(db.getAgentStatuses(), allLogs);
-  res.render('admin/logs', { title: 'Agent 日志', logs, agentStatuses, agentRoles: AGENT_ROLES, agentRoleNames: AGENT_ROLE_NAMES, pagination, total, csrfToken: req.session?.csrf || '' });
+  res.render('admin/logs', { title: 'Agent 日志', logs, agentStatuses, agentRoles: AGENT_ROLES, agentRoleNames: AGENT_ROLE_NAMES, selectedAgentRoles, pagination, total, csrfToken: req.session?.csrf || '' });
 });
 
 // ============ 手动触发 ============
@@ -926,3 +950,5 @@ module.exports = router;
 module.exports.normalizeSettingValue = normalizeSettingValue;
 module.exports.normalizeTavilyKeyInput = normalizeTavilyKeyInput;
 module.exports.normalizeImageProviderKeyInput = normalizeImageProviderKeyInput;
+module.exports.normalizeAgentRoleFilter = normalizeAgentRoleFilter;
+module.exports.buildAgentLogPaginationQuery = buildAgentLogPaginationQuery;

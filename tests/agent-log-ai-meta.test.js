@@ -91,6 +91,72 @@ test('admin logs view renders AI provider and model columns', async () => {
   assert.match(html, /gpt-4\.1-mini/);
 });
 
+test('admin logs view renders agent status cards as role filters', async () => {
+  const { enrichAgentLogAI } = require('../routes/agent-log-ai');
+  const { JSDOM } = require('jsdom');
+  const html = await ejs.renderFile(
+    path.join(__dirname, '..', 'views', 'admin', 'logs.ejs'),
+    {
+      title: 'Agent Logs',
+      currentPath: '/admin/logs',
+      csrfToken: 'token',
+      logs: [
+        enrichAgentLogAI({
+          id: 1,
+          agent_role: 'writer',
+          action: '搜索资讯',
+          status: 'success',
+          detail: '找到 5 条相关资讯',
+          created_at: '2026-06-27 10:00:00',
+        }),
+      ],
+      agentStatuses: {
+        writer: { dotClass: 'dot-green', displayText: '已完成' },
+        planner: { dotClass: 'dot-gray', displayText: '空闲' },
+      },
+      agentRoles: ['writer', 'planner'],
+      agentRoleNames: { writer: '写手', planner: '规划师' },
+      selectedAgentRoles: ['writer'],
+      pagination: {
+        totalItems: 1,
+        totalPages: 1,
+        page: 1,
+        startItem: 1,
+        endItem: 1,
+        items: [],
+      },
+      total: 1,
+    },
+    { views: [path.join(__dirname, '..', 'views', 'admin')] },
+  );
+
+  const document = new JSDOM(html).window.document;
+  assert.ok(document.querySelector('form[data-agent-log-filter-form]'));
+  assert.equal(document.querySelectorAll('[data-agent-filter-card]').length, 2);
+  assert.equal(document.querySelector('input[value="writer"]').checked, true);
+  assert.equal(document.querySelector('input[value="planner"]').checked, false);
+  assert.match(html, /仅显示已勾选 Agent/);
+  assert.match(html, /搜索资讯.*搜索\/RSS/);
+});
+
+test('admin log role filter helper keeps valid roles and pagination query', () => {
+  const { normalizeAgentRoleFilter, buildAgentLogPaginationQuery } = require('../routes/admin');
+
+  assert.deepEqual(
+    normalizeAgentRoleFilter({ roles: 'writer,unknown,planner' }, ['writer', 'planner']),
+    ['writer', 'planner'],
+  );
+  assert.deepEqual(
+    normalizeAgentRoleFilter({ roles: ['writer', 'planner'] }, ['writer', 'planner']),
+    ['writer', 'planner'],
+  );
+  assert.deepEqual(
+    buildAgentLogPaginationQuery(['writer', 'planner']),
+    { roles: 'writer,planner' },
+  );
+  assert.deepEqual(buildAgentLogPaginationQuery([]), {});
+});
+
 test('admin dashboard recent logs render AI provider and model columns', async () => {
   const { enrichAgentLogAI } = require('../routes/agent-log-ai');
   const html = await ejs.renderFile(
