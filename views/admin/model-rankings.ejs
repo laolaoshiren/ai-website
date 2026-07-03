@@ -52,90 +52,103 @@
     <input type="hidden" name="model_order" value="<%= initialOrder %>">
     <input type="hidden" name="image_model_order" value="<%= initialImageOrder %>">
 
-    <section class="admin-panel model-ranking-panel">
-      <div class="panel-title-row">
-        <div>
-          <h2>文字模型</h2>
-          <p class="panel-subtle">拖动左侧手柄调整顺序。排在前面的模型会优先用于审核、质检和图片语义审核。</p>
-        </div>
-        <button type="submit" class="btn btn-primary">保存排序</button>
+    <section class="admin-panel model-ranking-panel model-ranking-tabbed-panel">
+      <div class="model-ranking-folder-tabs" role="tablist" aria-label="模型排行类型" data-model-ranking-tabs>
+        <button type="button" class="model-ranking-folder-tab is-active" role="tab" aria-selected="true" data-model-ranking-tab="text" data-model-ranking-target="text">
+          <span>文字模型</span>
+          <strong><%= rows.length %></strong>
+        </button>
+        <button type="button" class="model-ranking-folder-tab" role="tab" aria-selected="false" data-model-ranking-tab="image" data-model-ranking-target="image">
+          <span>生图模型</span>
+          <strong><%= imageRows.length %></strong>
+        </button>
       </div>
 
-      <% if (rows.length > 0) { %>
-        <div class="model-ranking-list" data-model-ranking-list>
-          <% rows.forEach(function(row, index) { %>
-            <div class="model-ranking-row" data-model-ranking-row data-model-key="<%= row.key %>" draggable="true">
-              <button type="button" class="model-drag-handle" aria-label="拖动排序">⋮⋮</button>
-              <div class="model-rank-number"><%= index + 1 %></div>
-              <div class="model-rank-main">
-                <div class="model-rank-title">
-                  <strong><%= row.model %></strong>
-                  <span class="model-source-badge <%= row.source === 'manual' ? 'is-manual' : 'is-auto' %>"><%= sourceLabel(row) %></span>
-                </div>
-                <div class="model-provider-line"><%= (row.providers || []).join('、') || '未知提供商' %></div>
-              </div>
-              <div class="model-score-grid" aria-label="模型能力评分">
-                <span><small>综合</small><b><%= scoreValue(row, 'general_score') %></b></span>
-                <span><small>推理</small><b><%= scoreValue(row, 'reasoning_score') %></b></span>
-                <span><small>写作</small><b><%= scoreValue(row, 'writing_score') %></b></span>
-                <span><small>视觉</small><b><%= scoreValue(row, 'vision_score') %></b></span>
-              </div>
-              <div class="model-rank-meta">
-                <span><%= row.manual_rank ? '人工 #' + row.manual_rank : '自动评分' %></span>
-                <code><%= row.confidence || 'inferred' %></code>
-              </div>
-            </div>
-          <% }); %>
+      <div class="model-ranking-pane is-active" data-model-ranking-pane="text">
+        <div class="panel-title-row">
+          <div>
+            <h2>文字模型</h2>
+            <p class="panel-subtle">拖动左侧手柄调整顺序。排在前面的模型会优先用于审核、质检和图片语义审核。</p>
+          </div>
+          <button type="submit" class="btn btn-primary">保存排序</button>
         </div>
-      <% } else { %>
-        <div class="empty-state">
-          <p>还没有可排序的文字模型</p>
-          <p>请先在 AI 提供商里添加并启用文字 AI 模型。</p>
-        </div>
-      <% } %>
-    </section>
 
-    <section class="admin-panel model-ranking-panel">
-      <div class="panel-title-row">
-        <div>
-          <h2>生图模型</h2>
-          <p class="panel-subtle">拖动左侧手柄调整顺序。文章配图会先尝试排序更靠前、能力更高的生图模型；失败后按顺序自动降级。</p>
-        </div>
-        <button type="submit" class="btn btn-primary">保存排序</button>
+        <% if (rows.length > 0) { %>
+          <div class="model-ranking-list" data-model-ranking-list>
+            <% rows.forEach(function(row, index) { %>
+              <div class="model-ranking-row" data-model-ranking-row data-model-key="<%= row.key %>" draggable="true">
+                <button type="button" class="model-drag-handle" aria-label="拖动排序">⋮⋮</button>
+                <div class="model-rank-number"><%= index + 1 %></div>
+                <div class="model-rank-main">
+                  <div class="model-rank-title">
+                    <strong><%= row.model %></strong>
+                    <span class="model-source-badge <%= row.source === 'manual' ? 'is-manual' : 'is-auto' %>"><%= sourceLabel(row) %></span>
+                  </div>
+                  <div class="model-provider-line"><%= (row.providers || []).join('、') || '未知提供商' %></div>
+                </div>
+                <div class="model-score-grid" aria-label="模型能力评分">
+                  <span><small>综合</small><b><%= scoreValue(row, 'general_score') %></b></span>
+                  <span><small>推理</small><b><%= scoreValue(row, 'reasoning_score') %></b></span>
+                  <span><small>写作</small><b><%= scoreValue(row, 'writing_score') %></b></span>
+                  <span><small>视觉</small><b><%= scoreValue(row, 'vision_score') %></b></span>
+                </div>
+                <div class="model-rank-meta">
+                  <span><%= row.manual_rank ? '人工 #' + row.manual_rank : '自动评分' %></span>
+                  <code><%= row.confidence || 'inferred' %></code>
+                </div>
+              </div>
+            <% }); %>
+          </div>
+        <% } else { %>
+          <div class="empty-state">
+            <p>还没有可排序的文字模型</p>
+            <p>请先在 AI 提供商里添加并启用文字 AI 模型。</p>
+          </div>
+        <% } %>
       </div>
 
-      <% if (imageRows.length > 0) { %>
-        <div class="model-ranking-list" data-image-model-ranking-list>
-          <% imageRows.forEach(function(row, index) { %>
-            <div class="model-ranking-row" data-image-model-ranking-row data-model-key="<%= row.key %>" draggable="true">
-              <button type="button" class="model-drag-handle" aria-label="拖动排序">⋮⋮</button>
-              <div class="model-rank-number"><%= index + 1 %></div>
-              <div class="model-rank-main">
-                <div class="model-rank-title">
-                  <strong><%= row.model %></strong>
-                  <span class="model-source-badge <%= row.source === 'manual' ? 'is-manual' : 'is-auto' %>"><%= sourceLabel(row) %></span>
+      <div class="model-ranking-pane" data-model-ranking-pane="image" hidden>
+        <div class="panel-title-row">
+          <div>
+            <h2>生图模型</h2>
+            <p class="panel-subtle">拖动左侧手柄调整顺序。文章配图会先尝试排序更靠前、能力更高的生图模型；失败后按顺序自动降级。</p>
+          </div>
+          <button type="submit" class="btn btn-primary">保存排序</button>
+        </div>
+
+        <% if (imageRows.length > 0) { %>
+          <div class="model-ranking-list" data-image-model-ranking-list>
+            <% imageRows.forEach(function(row, index) { %>
+              <div class="model-ranking-row" data-image-model-ranking-row data-model-key="<%= row.key %>" draggable="true">
+                <button type="button" class="model-drag-handle" aria-label="拖动排序">⋮⋮</button>
+                <div class="model-rank-number"><%= index + 1 %></div>
+                <div class="model-rank-main">
+                  <div class="model-rank-title">
+                    <strong><%= row.model %></strong>
+                    <span class="model-source-badge <%= row.source === 'manual' ? 'is-manual' : 'is-auto' %>"><%= sourceLabel(row) %></span>
+                  </div>
+                  <div class="model-provider-line"><%= (row.providers || []).join('、') || '未知提供商' %></div>
                 </div>
-                <div class="model-provider-line"><%= (row.providers || []).join('、') || '未知提供商' %></div>
+                <div class="model-score-grid" aria-label="生图模型能力评分">
+                  <span><small>综合</small><b><%= scoreValue(row, 'image_score') %></b></span>
+                  <span><small>指令</small><b><%= scoreValue(row, 'prompt_adherence_score') %></b></span>
+                  <span><small>图片质量</small><b><%= scoreValue(row, 'visual_quality_score') %></b></span>
+                  <span><small>文字控制</small><b><%= scoreValue(row, 'typography_score') %></b></span>
+                </div>
+                <div class="model-rank-meta">
+                  <span><%= row.manual_rank ? '人工 #' + row.manual_rank : '自动评分' %></span>
+                  <code><%= row.confidence || 'inferred' %></code>
+                </div>
               </div>
-              <div class="model-score-grid" aria-label="生图模型能力评分">
-                <span><small>综合</small><b><%= scoreValue(row, 'image_score') %></b></span>
-                <span><small>指令</small><b><%= scoreValue(row, 'prompt_adherence_score') %></b></span>
-                <span><small>图片质量</small><b><%= scoreValue(row, 'visual_quality_score') %></b></span>
-                <span><small>文字控制</small><b><%= scoreValue(row, 'typography_score') %></b></span>
-              </div>
-              <div class="model-rank-meta">
-                <span><%= row.manual_rank ? '人工 #' + row.manual_rank : '自动评分' %></span>
-                <code><%= row.confidence || 'inferred' %></code>
-              </div>
-            </div>
-          <% }); %>
-        </div>
-      <% } else { %>
-        <div class="empty-state">
-          <p>还没有可排序的生图模型</p>
-          <p>请先在 AI 提供商里添加并启用生图 AI 模型。</p>
-        </div>
-      <% } %>
+            <% }); %>
+          </div>
+        <% } else { %>
+          <div class="empty-state">
+            <p>还没有可排序的生图模型</p>
+            <p>请先在 AI 提供商里添加并启用生图 AI 模型。</p>
+          </div>
+        <% } %>
+      </div>
     </section>
   </form>
 </div>
@@ -196,6 +209,26 @@
 
   enableSortable('[data-model-ranking-list]', '[data-model-ranking-row]', 'model_order');
   enableSortable('[data-image-model-ranking-list]', '[data-image-model-ranking-row]', 'image_model_order');
+
+  var tabs = Array.prototype.slice.call(document.querySelectorAll('[data-model-ranking-tab]'));
+  var panes = Array.prototype.slice.call(document.querySelectorAll('[data-model-ranking-pane]'));
+  function activatePane(target) {
+    tabs.forEach(function(tab) {
+      var active = tab.dataset.modelRankingTarget === target;
+      tab.classList.toggle('is-active', active);
+      tab.setAttribute('aria-selected', active ? 'true' : 'false');
+    });
+    panes.forEach(function(pane) {
+      var active = pane.dataset.modelRankingPane === target;
+      pane.classList.toggle('is-active', active);
+      pane.hidden = !active;
+    });
+  }
+  tabs.forEach(function(tab) {
+    tab.addEventListener('click', function() {
+      activatePane(tab.dataset.modelRankingTarget || 'text');
+    });
+  });
 })();
 </script>
 <%- include('layout-close') %>
