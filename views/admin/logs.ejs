@@ -29,8 +29,8 @@
             <input type="checkbox" name="roles" value="<%= role %>" <%= checked ? 'checked' : '' %>>
             <span class="agent-filter-check" aria-hidden="true"></span>
             <span class="status-dot <%= s.dotClass || 'dot-gray' %>"></span>
-            <strong><%= (typeof agentRoleNames !== 'undefined' ? agentRoleNames[role] : role) || role %></strong>
-            <span class="agent-task"><%= statusText %></span>
+            <strong class="agent-role-name"><%= (typeof agentRoleNames !== 'undefined' ? agentRoleNames[role] : role) || role %></strong>
+            <span class="agent-task" title="<%= statusText %>"><%= statusText %></span>
           </label>
         <% }); %>
       </form>

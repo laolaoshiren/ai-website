@@ -1,5 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
 const path = require('node:path');
 const ejs = require('ejs');
 
@@ -135,8 +136,17 @@ test('admin logs view renders agent status cards as role filters', async () => {
   assert.equal(document.querySelectorAll('[data-agent-filter-card]').length, 2);
   assert.equal(document.querySelector('input[value="writer"]').checked, true);
   assert.equal(document.querySelector('input[value="planner"]').checked, false);
+  assert.equal(document.querySelector('.agent-role-name').textContent, '写手');
   assert.match(html, /仅显示已勾选 Agent/);
   assert.match(html, /搜索资讯.*搜索\/RSS/);
+});
+
+test('admin agent filter cards keep role names horizontal', () => {
+  const css = fs.readFileSync(path.join(__dirname, '..', 'public', 'css', 'admin.css'), 'utf8');
+
+  assert.match(css, /\.agent-card\s*\{[^}]*grid-template-columns:\s*20px 8px max-content minmax\(0, 1fr\)/s);
+  assert.match(css, /\.agent-role-name\s*\{[^}]*white-space:\s*nowrap/s);
+  assert.match(css, /\.agent-task\s*\{[^}]*-webkit-line-clamp:\s*2/s);
 });
 
 test('admin log role filter helper keeps valid roles and pagination query', () => {
