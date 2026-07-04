@@ -133,6 +133,24 @@ function ensureDefaultSchedules() {
   return added;
 }
 
+function repairProviderAutoDisables() {
+  if (!data) return 0;
+  let repaired = 0;
+  const restore = (provider) => {
+    if (!provider || provider.enabled !== false || provider.disabled_reason !== 'auth_error') return;
+    provider.enabled = true;
+    provider.disabled_reason = null;
+    provider.cooldown_reason = provider.last_error_type || 'auth';
+    provider.cooldown_until = timeAfterMinutes(60);
+    provider.cooldown_until_ts = Date.now() + 60 * 60 * 1000;
+    repaired++;
+  };
+
+  (data.ai_providers || []).forEach(restore);
+  (data.image_providers || []).forEach(restore);
+  return repaired;
+}
+
 async function initDb() {
   const dataDir = path.dirname(DB_PATH);
   if (!fs.existsSync(dataDir)) fs.mkdirSync(dataDir, { recursive: true });
@@ -163,10 +181,11 @@ async function initDb() {
   }
 
   const repairedSchedules = ensureDefaultSchedules();
+  const repairedProviders = repairProviderAutoDisables();
   const repairedCategories = repairExistingPageCategories();
   const recoveredWriting = recoverExpiredWritingPages('startup');
   const repairedContent = repairPublishedContentQuality('startup');
-  if (repairedSchedules + repairedCategories + recoveredWriting + repairedContent > 0) saveDb();
+  if (repairedSchedules + repairedProviders + repairedCategories + recoveredWriting + repairedContent > 0) saveDb();
 
   return data;
 }
@@ -360,6 +379,12 @@ function addAIProvider(provider) {
       vision_models: provider.vision_models || '',
       vision_check_results: provider.vision_check_results || {},
       vision_checked_at: provider.vision_checked_at || null,
+      disabled_reason: null,
+      last_error: null,
+      last_error_type: null,
+      cooldown_until: null,
+      cooldown_until_ts: null,
+      cooldown_reason: null,
       created_at: now(),
     });
     scheduleSave();
@@ -397,6 +422,12 @@ function addImageProvider(provider) {
       enabled: true,
       request_count: 0,
       error_count: 0,
+      disabled_reason: null,
+      last_error: null,
+      last_error_type: null,
+      cooldown_until: null,
+      cooldown_until_ts: null,
+      cooldown_reason: null,
       created_at: now(),
     });
     scheduleSave();

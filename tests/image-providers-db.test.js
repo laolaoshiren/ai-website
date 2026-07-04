@@ -41,7 +41,7 @@ test('image providers are stored separately from text AI providers', () => {
   assert.equal(db.getAIProviders().length, textProviderCount);
 });
 
-test('image provider usage and auth failures do not mutate text provider stats', () => {
+test('image provider usage and manual disable do not mutate text provider stats', () => {
   resetImageProviders();
   const id = db.addImageProvider({
     name: 'Agnes',
@@ -51,12 +51,35 @@ test('image provider usage and auth failures do not mutate text provider stats',
   });
 
   db.incrementImageProviderUsage(id, false);
-  db.updateImageProvider(id, { enabled: false, disabled_reason: 'auth_error' });
+  db.updateImageProvider(id, { enabled: false, disabled_reason: 'manual' });
 
   const provider = db.getImageProviders()[0];
   assert.equal(provider.request_count, 1);
   assert.equal(provider.error_count, 1);
   assert.equal(provider.enabled, false);
-  assert.equal(provider.disabled_reason, 'auth_error');
+  assert.equal(provider.disabled_reason, 'manual');
+});
+
+test('legacy image provider auth auto-disables are restored to cooldown on init', async () => {
+  const current = db.getDb();
+  current.image_providers = [{
+    id: 88,
+    name: 'Legacy Image',
+    base_url: 'https://api.example.com/v1',
+    api_key: 'sk-old',
+    model: 'gpt-image-2',
+    enabled: false,
+    disabled_reason: 'auth_error',
+    last_error_type: 'auth',
+  }];
+  current._counters.image_providers = 88;
+  db.saveDb();
+
+  await db.initDb();
+  const provider = db.getImageProviders().find(item => item.id === 88);
+  assert.equal(provider.enabled, true);
+  assert.equal(provider.disabled_reason, null);
+  assert.equal(provider.cooldown_reason, 'auth');
+  assert.ok(Number(provider.cooldown_until_ts) > Date.now());
 });
 

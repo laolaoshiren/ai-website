@@ -199,3 +199,98 @@ test('image generation tries stronger image models before lower ranked fallbacks
   assert.equal(result.provider, 'Agnes');
   assert.equal(result.model, 'agnes-image-2.1-flash');
 });
+
+test('image provider ranking downgrades active cooldowns and probes after cooldown', () => {
+  const { rankImageProviders, buildImageProviderModelCandidates } = require('../ai/article-image');
+  const now = Date.now();
+
+  const coolingRanked = rankImageProviders([
+    {
+      id: 21,
+      name: 'High Capability Cooling',
+      base_url: 'https://api.example.com/v1',
+      api_key: 'key-a',
+      model: 'gpt-image-2',
+      enabled: true,
+      cooldown_reason: 'server',
+      cooldown_until_ts: now + 60_000,
+    },
+    {
+      id: 22,
+      name: 'Lower Healthy',
+      base_url: 'https://api.example.com/v1',
+      api_key: 'key-b',
+      model: 'agnes-image-2.1-flash',
+      enabled: true,
+      request_count: 100,
+      error_count: 1,
+    },
+  ]);
+  assert.equal(coolingRanked[0].name, 'Lower Healthy');
+
+  const probeCandidates = buildImageProviderModelCandidates([
+    {
+      id: 23,
+      name: 'High Capability Probe',
+      base_url: 'https://api.example.com/v1',
+      api_key: 'key-a',
+      model: 'gpt-image-2',
+      enabled: true,
+      request_count: 20,
+      error_count: 18,
+      cooldown_reason: 'server',
+      cooldown_until_ts: now - 1000,
+    },
+    {
+      id: 24,
+      name: 'Lower Healthy',
+      base_url: 'https://api.example.com/v1',
+      api_key: 'key-b',
+      model: 'agnes-image-2.1-flash',
+      enabled: true,
+      request_count: 100,
+      error_count: 1,
+    },
+  ]);
+  assert.equal(probeCandidates[0].provider.name, 'High Capability Probe');
+});
+
+test('system image provider failures cool down instead of disabling providers', async () => {
+  const db = require('../db/database');
+  const { markImageProviderFailure, markImageProviderSuccess } = require('../ai/article-image');
+  await db.initDb();
+  const snapshot = JSON.parse(JSON.stringify(db.getDb()));
+
+  try {
+    const current = db.getDb();
+    current.image_providers = [{
+      id: 301,
+      name: 'Image Provider',
+      base_url: 'https://api.example.com/v1',
+      api_key: 'bad-key',
+      model: 'gpt-image-2',
+      enabled: true,
+      request_count: 10,
+      error_count: 5,
+    }];
+
+    const provider = current.image_providers[0];
+    markImageProviderFailure(provider, new Error('Image provider failed (401): invalid api key'));
+    assert.equal(provider.enabled, true);
+    assert.equal(provider.disabled_reason ?? null, null);
+    assert.equal(provider.cooldown_reason, 'auth');
+    assert.ok(Number(provider.cooldown_until_ts) > Date.now());
+
+    markImageProviderSuccess(provider, { model: 'gpt-image-2' });
+    assert.equal(provider.enabled, true);
+    assert.equal(provider.cooldown_reason, null);
+    assert.equal(provider.cooldown_until, null);
+    assert.equal(provider.cooldown_until_ts, null);
+    assert.equal(provider.error_count, 4);
+  } finally {
+    const current = db.getDb();
+    for (const key of Object.keys(current)) delete current[key];
+    Object.assign(current, snapshot);
+    db.saveDb();
+  }
+});
