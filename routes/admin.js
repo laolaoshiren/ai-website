@@ -571,7 +571,20 @@ router.post('/providers/:id/edit', requireCsrf, (req, res) => {
   const id = parseInt(req.params.id);
   const { name, base_url, api_key, model } = req.body;
   if (!name || !base_url || !api_key || !model) return res.redirect('/admin/providers?error=' + encodeURIComponent('请填写完整信息'));
-  db.updateAIProvider(id, { name, base_url, api_key: api_key.trim(), model: model.trim(), vision_models: '', vision_check_results: {}, vision_checked_at: null });
+  db.updateAIProvider(id, {
+    name,
+    base_url,
+    api_key: api_key.trim(),
+    model: model.trim(),
+    vision_models: '',
+    vision_check_results: {},
+    vision_checked_at: null,
+    last_error: null,
+    last_error_type: null,
+    cooldown_until: null,
+    cooldown_until_ts: null,
+    cooldown_reason: null,
+  });
   const provider = db.getAIProviders().find(p => p.id === id);
   if (provider) queueVisionCapabilityRefresh([provider], { forceVisionCheck: true });
   refreshConfig();
@@ -583,7 +596,7 @@ router.post('/providers/:id/toggle', requireCsrf, (req, res) => {
   const provider = db.getAIProviders().find(p => p.id === id);
   if (provider) {
     const enabled = !provider.enabled;
-    db.updateAIProvider(id, { enabled });
+    db.updateAIProvider(id, { enabled, disabled_reason: provider.enabled ? 'manual' : null });
     if (enabled) queueVisionCapabilityRefresh([{ ...provider, enabled: true }]);
   }
   res.redirect('/admin/providers');
@@ -615,7 +628,17 @@ router.post('/image-providers/:id/edit', requireCsrf, (req, res) => {
   const id = parseInt(req.params.id);
   const { name, base_url, api_key, model } = req.body;
   if (!name || !base_url || !api_key || !model) return res.redirect('/admin/providers?error=' + encodeURIComponent('请填写完整的生图提供商信息'));
-  db.updateImageProvider(id, { name, base_url, api_key: normalizeImageProviderKeyInput(api_key), model: model.trim() });
+  db.updateImageProvider(id, {
+    name,
+    base_url,
+    api_key: normalizeImageProviderKeyInput(api_key),
+    model: model.trim(),
+    last_error: null,
+    last_error_type: null,
+    cooldown_until: null,
+    cooldown_until_ts: null,
+    cooldown_reason: null,
+  });
   queueVisionCapabilityRefresh();
   refreshConfig();
   res.redirect('/admin/providers?success=' + encodeURIComponent(`生图提供商 "${name}" 已更新`));

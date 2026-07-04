@@ -97,6 +97,8 @@
           <p><strong>密钥:</strong> <%= keys.length > 1 ? keys.length + ' 个密钥' : '1 个密钥' %></p>
           <p><strong>地址:</strong> <code><%= p.base_url %></code></p>
           <p><strong>调用:</strong> <%= p.request_count || 0 %> 次 | <strong>错误:</strong> <%= p.error_count || 0 %> 次</p>
+          <% if (p.enabled && p.cooldown_until) { %><p class="provider-health-note"><strong>系统降权:</strong> <%= p.cooldown_until %> 前低频探测<% if (p.cooldown_reason) { %>（<%= p.cooldown_reason %>）<% } %></p><% } %>
+          <% if (!p.enabled && p.disabled_reason === 'manual') { %><p class="provider-health-note"><strong>状态:</strong> 管理员手动禁用</p><% } %>
         </div>
         <div class="provider-actions">
           <button type="button" class="btn btn-sm btn-outline" onclick='editProvider(<%= JSON.stringify({id:p.id,name:p.name,base_url:p.base_url,api_key:p.api_key,model:p.model}) %>)'>编辑</button>
@@ -149,6 +151,8 @@
           <p><strong>Key:</strong> <%= keys.length > 1 ? keys.length + ' 个 Key' : '1 个 Key' %></p>
           <p><strong>地址:</strong> <code><%= p.base_url %></code></p>
           <p><strong>调用:</strong> <%= p.request_count || 0 %> 次 | <strong>错误:</strong> <%= p.error_count || 0 %> 次</p>
+          <% if (p.enabled && p.cooldown_until) { %><p class="provider-health-note"><strong>系统降权:</strong> <%= p.cooldown_until %> 前低频探测<% if (p.cooldown_reason) { %>（<%= p.cooldown_reason %>）<% } %></p><% } %>
+          <% if (!p.enabled && p.disabled_reason === 'manual') { %><p class="provider-health-note"><strong>状态:</strong> 管理员手动禁用</p><% } %>
         </div>
         <div class="provider-actions">
           <button type="button" class="btn btn-sm btn-outline" onclick='editImageProvider(<%= JSON.stringify({id:p.id,name:p.name,base_url:p.base_url,api_key:p.api_key,model:p.model}) %>)'>编辑</button>

@@ -215,6 +215,7 @@ a { color: var(--primary); text-decoration: none; }
 .provider-info { min-width: 0; }
 .provider-info p { font-size: 0.82rem; color: var(--text-light); margin-bottom: 0.25rem; }
 .provider-info code { display: inline-block; max-width: 100%; font-size: 0.78rem; line-height: 1.45; background: #1a1a2e; padding: 0.1rem 0.3rem; border-radius: 3px; white-space: normal; overflow-wrap: anywhere; word-break: break-word; vertical-align: top; }
+.provider-info .provider-health-note { margin-top: 0.35rem; padding: 0.42rem 0.55rem; border: 1px solid rgba(245,158,11,0.22); border-radius: 6px; background: rgba(245,158,11,0.08); color: #fcd34d; overflow-wrap: anywhere; }
 .provider-actions { display: flex; gap: 0.5rem; margin-top: 0.75rem; flex-wrap: wrap; }
 .provider-test-result { flex-basis: 100%; min-height: 1.1rem; color: var(--text-light); font-size: 0.8rem; word-break: break-word; }
 .provider-test-result.is-loading { color: #93c5fd; }

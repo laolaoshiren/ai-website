@@ -19,6 +19,26 @@ function timestamp() {
   return new Date().toLocaleString('sv-SE', { timeZone: 'Asia/Shanghai' }).replace('T', ' ');
 }
 
+const IMAGE_PROVIDER_COOLDOWN_MS = {
+  auth: 60 * 60 * 1000,
+  rate_limit: 15 * 60 * 1000,
+  network: 5 * 60 * 1000,
+  server: 5 * 60 * 1000,
+  unknown: 10 * 60 * 1000,
+};
+
+function timestampAfter(ms) {
+  return new Date(Date.now() + ms).toLocaleString('sv-SE', { timeZone: 'Asia/Shanghai' }).replace('T', ' ');
+}
+
+function toTimestampMs(value, fallbackValue = null) {
+  const direct = Number(value || 0);
+  if (Number.isFinite(direct) && direct > 0) return direct;
+  if (!fallbackValue) return 0;
+  const timestampMs = Date.parse(String(fallbackValue).replace(' ', 'T'));
+  return Number.isFinite(timestampMs) ? timestampMs : 0;
+}
+
 function parseDelimitedList(value) {
   const seen = new Set();
   return String(value || '')
@@ -65,12 +85,18 @@ function providerHealthPenalty(provider) {
   const requestCount = Number(provider.request_count || 0);
   const errorCount = Number(provider.error_count || 0);
   const errorRate = requestCount > 0 ? errorCount / requestCount : 0;
+  const cooldownUntilMs = toTimestampMs(provider.cooldown_until_ts, provider.cooldown_until);
   let penalty = requestCount + errorCount * 10;
   if (requestCount >= 10 && errorRate >= 0.75) penalty += 100000;
   else if (requestCount >= 10 && errorRate >= 0.5) penalty += 50000;
   else if (requestCount >= 10 && errorRate >= 0.25) penalty += 10000;
-  if (provider.disabled_reason === 'auth_error') penalty += 200000;
+  if (cooldownUntilMs > Date.now()) penalty += 200000;
+  else if (cooldownUntilMs > 0 && provider.cooldown_reason) penalty = Math.min(penalty, requestCount + 5);
   return penalty;
+}
+
+function isProviderCooling(provider) {
+  return toTimestampMs(provider.cooldown_until_ts, provider.cooldown_until) > Date.now();
 }
 
 function normalizeImageModelKey(model) {
@@ -106,10 +132,12 @@ function buildImageProviderModelCandidates(providers = [], options = {}) {
         scores,
         manualRank,
         healthPenalty: providerHealthPenalty(provider),
+        cooling: isProviderCooling(provider),
       };
     }))
     .filter(candidate => candidate.model)
     .sort((a, b) => {
+      if (a.cooling !== b.cooling) return a.cooling ? 1 : -1;
       const aManual = a.manualRank ?? Infinity;
       const bManual = b.manualRank ?? Infinity;
       if (aManual !== bManual) return aManual - bManual;
@@ -128,6 +156,7 @@ function rankImageProviders(providers = [], options = {}) {
   });
   return Array.from(bestByProvider.values())
     .sort((a, b) => {
+      if (a.cooling !== b.cooling) return a.cooling ? 1 : -1;
       const aManual = a.manualRank ?? Infinity;
       const bManual = b.manualRank ?? Infinity;
       if (aManual !== bManual) return aManual - bManual;
@@ -1076,15 +1105,15 @@ async function reviewArticleImage({ filePath, prompt, article }, options = {}) {
 
 function markImageProviderFailure(provider, err) {
   const errorType = classifyImageProviderError(err);
+  const cooldownMs = IMAGE_PROVIDER_COOLDOWN_MS[errorType] || IMAGE_PROVIDER_COOLDOWN_MS.unknown;
   const updates = {
     last_error: String(err?.message || err || '').slice(0, 500),
     last_error_type: errorType,
     last_error_at: timestamp(),
+    cooldown_until: timestampAfter(cooldownMs),
+    cooldown_until_ts: Date.now() + cooldownMs,
+    cooldown_reason: errorType,
   };
-  if (errorType === 'auth') {
-    updates.enabled = false;
-    updates.disabled_reason = 'auth_error';
-  }
   try { require('../db/database').updateImageProvider(provider.id, updates); } catch {}
   return errorType;
 }
@@ -1095,7 +1124,11 @@ function markImageProviderSuccess(provider, result = {}) {
       last_success_at: timestamp(),
       last_error_type: null,
       last_error: null,
-      disabled_reason: provider.disabled_reason === 'auth_error' ? provider.disabled_reason : null,
+      cooldown_until: null,
+      cooldown_until_ts: null,
+      cooldown_reason: null,
+      disabled_reason: provider.disabled_reason === 'manual' ? 'manual' : null,
+      error_count: Math.max(0, Number(provider.error_count || 0) - 1),
       last_model: result.model || '',
     });
   } catch {}
@@ -1276,6 +1309,8 @@ module.exports = {
   rankImageProviders,
   buildImageProviderModelCandidates,
   classifyImageProviderError,
+  markImageProviderFailure,
+  markImageProviderSuccess,
   callImageProvider,
   isImageGenerationAvailable,
   shouldAttemptArticleImage,
