@@ -60,7 +60,7 @@ test('image provider usage and manual disable do not mutate text provider stats'
   assert.equal(provider.disabled_reason, 'manual');
 });
 
-test('legacy image provider auth auto-disables are restored to cooldown on init', async () => {
+test('legacy image provider auth auto-disables are restored to cooldown by repair', async () => {
   const current = db.getDb();
   current.image_providers = [{
     id: 88,
@@ -73,9 +73,8 @@ test('legacy image provider auth auto-disables are restored to cooldown on init'
     last_error_type: 'auth',
   }];
   current._counters.image_providers = 88;
-  db.saveDb();
 
-  await db.initDb();
+  db.repairProviderAutoDisables();
   const provider = db.getImageProviders().find(item => item.id === 88);
   assert.equal(provider.enabled, true);
   assert.equal(provider.disabled_reason, null);

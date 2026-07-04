@@ -815,7 +815,7 @@ function deleteFriendLink(id) {
 }
 
 module.exports = {
-  initDb, getDb, saveDb, ensureDefaultSchedules,
+  initDb, getDb, saveDb, ensureDefaultSchedules, repairProviderAutoDisables,
   getAdmin, setAdminPassword,
   getAIProviders, getActiveAIProvider, addAIProvider, updateAIProvider, deleteAIProvider, incrementProviderUsage,
   getImageProviders, addImageProvider, updateImageProvider, deleteImageProvider, incrementImageProviderUsage,
