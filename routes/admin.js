@@ -52,6 +52,11 @@ function normalizePositiveSetting(value, fallback, min = 0, max = 100000) {
   return String(Math.max(min, Math.min(max, num)));
 }
 
+function normalizeIndexNowKey(value) {
+  const key = String(normalizeSettingValue(value) || '').trim();
+  return /^[a-f0-9]{32,64}$/i.test(key) ? key : '';
+}
+
 function normalizeAgentRoleFilter(query = {}, allowedRoles = AGENT_ROLES) {
   const raw = query.roles;
   const values = Array.isArray(raw) ? raw : String(raw || '').split(',');
@@ -315,23 +320,34 @@ router.post('/update/run', requireCsrf, async (req, res) => {
 
 // ============ 系统设置 ============
 router.get('/settings', (req, res) => {
+  try { require('../utils/search-engine-submit').getOrCreateIndexNowKey(db); refreshConfig(); } catch {}
   const config = getConfig();
   res.render('admin/settings', { title: '系统设置', config, csrfToken: req.session?.csrf || '', success: req.query.success, error: req.query.error });
 });
 
 router.post('/settings', requireCsrf, (req, res) => {
   try {
-    const fields = ['site_title', 'site_description', 'site_theme', 'site_direction', 'site_language', 'site_url', 'tavily_api_key', 'moa_enabled', 'image_generation_enabled', 'image_cleanup_keep_days', 'image_cleanup_max_mb'];
+    const fields = [
+      'site_title', 'site_description', 'site_theme', 'site_direction', 'site_language', 'site_url',
+      'tavily_api_key',
+      'indexing_push_enabled', 'indexnow_enabled', 'indexnow_key', 'baidu_push_enabled', 'baidu_push_endpoint',
+      'indexing_quality_gate_enabled', 'indexing_min_words', 'indexing_min_fact_anchors', 'indexing_require_sources',
+      'moa_enabled', 'image_generation_enabled', 'image_cleanup_keep_days', 'image_cleanup_max_mb',
+    ];
     let shouldRefreshVision = false;
     for (const field of fields) {
       if (req.body[field] === undefined) continue;
       let value = normalizeSettingValue(req.body[field]);
       if (field === 'tavily_api_key') value = normalizeTavilyKeyInput(req.body[field]);
+      if (field === 'indexnow_key') value = normalizeIndexNowKey(req.body[field]);
+      if (field === 'indexing_min_words') value = normalizePositiveSetting(req.body[field], 800, 200, 5000);
+      if (field === 'indexing_min_fact_anchors') value = normalizePositiveSetting(req.body[field], 2, 0, 20);
       if (field === 'image_cleanup_keep_days') value = normalizePositiveSetting(req.body[field], 180, 1, 3650);
       if (field === 'image_cleanup_max_mb') value = normalizePositiveSetting(req.body[field], 2048, 50, 102400);
       if (field === 'image_generation_enabled' && value === '1') shouldRefreshVision = true;
       db.setSetting(field, value);
     }
+    if (!db.getSetting('indexnow_key')) require('../utils/search-engine-submit').getOrCreateIndexNowKey(db);
     refreshConfig();
     if (shouldRefreshVision) queueVisionCapabilityRefresh();
     res.redirect('/admin/settings?success=1');
@@ -793,7 +809,11 @@ router.post('/articles/save', requireCsrf, (req, res) => {
     }
   }
   const pageData = { title: title.trim(), slug: finalSlug, category_id: category_id ? parseInt(category_id) : null, summary: summary?.trim(), content_md: content_md || '', content_html, status: status || 'draft', seo_title: seo_title?.trim(), seo_description: seo_description?.trim(), seo_keywords: seo_keywords?.trim(), featured: featured === 'on' ? 1 : 0, published_at };
-  if (id) { db.updatePage(parseInt(id), pageData); } else { db.insertPage(pageData); }
+  let pageId = id ? parseInt(id) : null;
+  if (id) { db.updatePage(pageId, pageData); } else { pageId = db.insertPage(pageData); }
+  if (status === 'published' && pageId) {
+    try { require('../utils/search-engine-submit').queueArticleIndexSubmission(db.getPageById(pageId), { reason: 'admin_publish' }); } catch {}
+  }
   res.redirect('/admin/articles?success=1');
 });
 
@@ -807,6 +827,9 @@ router.post('/articles/:id/status', requireCsrf, (req, res) => {
   const updates = { status };
   if (status === 'published') updates.published_at = new Date().toLocaleString('sv-SE', { timeZone: 'Asia/Shanghai' }).replace('T', ' ');
   db.updatePage(parseInt(req.params.id), updates);
+  if (status === 'published') {
+    try { require('../utils/search-engine-submit').queueArticleIndexSubmission(db.getPageById(parseInt(req.params.id)), { reason: 'admin_status_publish' }); } catch {}
+  }
   res.redirect('/admin/articles?success=1');
 });
 
@@ -973,5 +996,6 @@ module.exports = router;
 module.exports.normalizeSettingValue = normalizeSettingValue;
 module.exports.normalizeTavilyKeyInput = normalizeTavilyKeyInput;
 module.exports.normalizeImageProviderKeyInput = normalizeImageProviderKeyInput;
+module.exports.normalizeIndexNowKey = normalizeIndexNowKey;
 module.exports.normalizeAgentRoleFilter = normalizeAgentRoleFilter;
 module.exports.buildAgentLogPaginationQuery = buildAgentLogPaginationQuery;

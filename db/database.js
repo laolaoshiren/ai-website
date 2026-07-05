@@ -72,6 +72,15 @@ const DEFAULT_DATA = {
     frontend_theme: 'builtin-default',
     image_cleanup_keep_days: '180',
     image_cleanup_max_mb: '2048',
+    indexing_push_enabled: '1',
+    indexnow_enabled: '1',
+    indexnow_key: '',
+    baidu_push_enabled: '0',
+    baidu_push_endpoint: '',
+    indexing_quality_gate_enabled: '1',
+    indexing_min_words: '800',
+    indexing_min_fact_anchors: '2',
+    indexing_require_sources: '0',
     content_plan: '',
     last_strategy_notes: '',
   },
@@ -133,6 +142,18 @@ function ensureDefaultSchedules() {
   return added;
 }
 
+function ensureDefaultSettings() {
+  if (!data) return 0;
+  if (!data.settings || typeof data.settings !== 'object') data.settings = {};
+  let added = 0;
+  for (const [key, value] of Object.entries(DEFAULT_DATA.settings)) {
+    if (data.settings[key] !== undefined) continue;
+    data.settings[key] = value;
+    added++;
+  }
+  return added;
+}
+
 function repairProviderAutoDisables() {
   if (!data) return 0;
   let repaired = 0;
@@ -180,12 +201,13 @@ async function initDb() {
     }
   }
 
+  const repairedSettings = ensureDefaultSettings();
   const repairedSchedules = ensureDefaultSchedules();
   const repairedProviders = repairProviderAutoDisables();
   const repairedCategories = repairExistingPageCategories();
   const recoveredWriting = recoverExpiredWritingPages('startup');
   const repairedContent = repairPublishedContentQuality('startup');
-  if (repairedSchedules + repairedProviders + repairedCategories + recoveredWriting + repairedContent > 0) saveDb();
+  if (repairedSettings + repairedSchedules + repairedProviders + repairedCategories + recoveredWriting + repairedContent > 0) saveDb();
 
   return data;
 }
@@ -629,6 +651,7 @@ function insertPage(page) {
       featured: page.featured || 0, view_count: 0,
       seo_title: page.seo_title || null, seo_description: page.seo_description || null,
       seo_keywords: page.seo_keywords || null, schema_json: page.schema_json || null,
+      source_urls: page.source_urls || null,
       published_at: page.published_at || null, created_at: nowStr, updated_at: nowStr,
     });
     scheduleSave();
@@ -815,7 +838,7 @@ function deleteFriendLink(id) {
 }
 
 module.exports = {
-  initDb, getDb, saveDb, ensureDefaultSchedules, repairProviderAutoDisables,
+  initDb, getDb, saveDb, ensureDefaultSchedules, ensureDefaultSettings, repairProviderAutoDisables,
   getAdmin, setAdminPassword,
   getAIProviders, getActiveAIProvider, addAIProvider, updateAIProvider, deleteAIProvider, incrementProviderUsage,
   getImageProviders, addImageProvider, updateImageProvider, deleteImageProvider, incrementImageProviderUsage,

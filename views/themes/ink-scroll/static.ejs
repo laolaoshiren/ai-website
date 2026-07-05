@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="<%= siteLanguage %>">
+<head>
+  <%- include('partials/head') %>
+</head>
+<body class="ink-body">
+  <%- include('partials/header') %>
+  <main>
+    <section class="ink-article">
+      <header class="ink-article-head">
+        <div class="ink-container ink-article-title">
+          <div class="ink-story-meta"><span><%= staticPage && staticPage.kicker ? staticPage.kicker : 'Info' %></span></div>
+          <h1><%= staticPage && staticPage.title ? staticPage.title : title %></h1>
+          <% if (typeof metaDescription !== 'undefined' && metaDescription) { %><p><%= metaDescription %></p><% } %>
+        </div>
+      </header>
+      <div class="ink-container ink-prose">
+        <% (staticPage && staticPage.sections ? staticPage.sections : []).forEach(function(section) { %>
+          <h2><%= section.heading %></h2>
+          <p><%= section.body %></p>
+        <% }); %>
+      </div>
+    </section>
+  </main>
+  <%- include('partials/footer') %>
+</body>
+</html>

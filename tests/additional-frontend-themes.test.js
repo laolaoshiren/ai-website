@@ -5,7 +5,7 @@ const path = require('node:path');
 const ejs = require('ejs');
 
 const root = path.join(__dirname, '..');
-const requiredPages = ['home', 'category', 'article', 'archive', 'search', '404'];
+const requiredPages = ['home', 'category', 'article', 'archive', 'search', 'static', '404'];
 const requiredPartials = ['head', 'header', 'footer', 'article-card', 'pagination'];
 
 const themes = [
@@ -88,6 +88,7 @@ test('additional frontend themes render every public page with independent CSS a
       article: locals({ title: article.title, article, prevArticle: null, nextArticle: null, relatedArticles: [article], topicPath: [article], wordCount: 1200, readTime: 3 }),
       archive: locals({ title: '文章归档', archive: [['2026-06', [article]]], totalArticles: 1, totalMonths: 1, startArticle: 1, endArticle: 1, pagination }),
       search: locals({ title: '搜索', q: 'AI', articles: [article], pagination, total: 1 }),
+      static: locals({ title: '关于本站', staticPage: { kicker: 'About', title: '关于本站', sections: [{ heading: '说明', body: '模板需要渲染静态信任页。' }] } }),
       404: locals({ title: '页面未找到', latest: [article] }),
     };
 

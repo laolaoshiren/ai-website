@@ -26,3 +26,11 @@ test('admin settings preserves all Tavily keys when duplicate form fields submit
     'tvly-a\ntvly-b\ntvly-c',
   );
 });
+
+test('admin settings accepts only valid IndexNow keys', () => {
+  const { normalizeIndexNowKey } = require('../routes/admin');
+
+  assert.equal(normalizeIndexNowKey('0123456789abcdef0123456789abcdef'), '0123456789abcdef0123456789abcdef');
+  assert.equal(normalizeIndexNowKey('bad-key'), '');
+  assert.equal(normalizeIndexNowKey(''), '');
+});

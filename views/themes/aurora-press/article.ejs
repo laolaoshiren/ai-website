@@ -46,6 +46,16 @@
             <span class="ap-kicker">Notice</span>
             <p>本文由 AI 自动生成，基于公开信息整理，仅供参考。</p>
           </div>
+          <% if (typeof articleSources !== 'undefined' && articleSources && articleSources.length > 0) { %>
+            <div class="ap-aside-block">
+              <span class="ap-kicker">Sources</span>
+              <div class="ap-tag-list">
+                <% articleSources.slice(0, 6).forEach(function(source, index) { %>
+                  <a href="<%= source %>" target="_blank" rel="nofollow noopener">来源 <%= index + 1 %></a>
+                <% }); %>
+              </div>
+            </div>
+          <% } %>
           <% if (article.seo_keywords) { %>
             <div class="ap-aside-block">
               <span class="ap-kicker">Tags</span>

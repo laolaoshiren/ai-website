@@ -56,6 +56,16 @@
               <span>阅读：<%= article.view_count || 0 %></span>
             </div>
           </section>
+          <% if (typeof articleSources !== 'undefined' && articleSources && articleSources.length > 0) { %>
+            <section class="nb-widget">
+              <div class="nb-widget-title"><span>参考来源</span></div>
+              <div class="nb-category-cloud">
+                <% articleSources.slice(0, 6).forEach(function(source, index) { %>
+                  <a href="<%= source %>" target="_blank" rel="nofollow noopener">来源 <%= index + 1 %></a>
+                <% }); %>
+              </div>
+            </section>
+          <% } %>
           <% if (article.seo_keywords) { %>
             <section class="nb-widget">
               <div class="nb-widget-title"><span>关键词</span></div>

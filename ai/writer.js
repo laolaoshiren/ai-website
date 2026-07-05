@@ -161,7 +161,7 @@ function logArticleImageOutcome(logAgent, article = {}, imageResult = {}, fallba
 }
 
 async function generateArticle(page) {
-  const { getPublishedPages, updatePage, getCategories, getImageProviders, logAgent, retryTimeAfterAttempts } = require('../db/database');
+  const { getPublishedPages, updatePage, getPageById, getCategories, getImageProviders, logAgent, retryTimeAfterAttempts } = require('../db/database');
 
   let category = null;
   if (page.category_id) {
@@ -258,6 +258,11 @@ async function generateArticle(page) {
     seo_description: finalData.seo_description || null,
     seo_keywords: finalData.seo_keywords || null,
     schema_json: finalData.schema_json || null,
+    source_urls: JSON.stringify(searchResults.slice(0, 8).map(item => ({
+      title: item.title || item.url || '',
+      url: item.url || '',
+      source: item.source || '',
+    })).filter(item => item.url)),
     status: prepared.publishable ? 'published' : 'planned',
     published_at: prepared.publishable ? now : null,
     next_retry_at: prepared.publishable ? null : retryTimeAfterAttempts(page.attempt_count),
@@ -275,6 +280,14 @@ async function generateArticle(page) {
     ...prepared.meta,
     ...imageUpdates,
   });
+  if (prepared.publishable) {
+    try {
+      const { queueArticleIndexSubmission } = require('../utils/search-engine-submit');
+      queueArticleIndexSubmission(getPageById(page.id), { reason: 'writer_publish' });
+    } catch (err) {
+      logAgent('seo_expert', '搜索引擎推送', 'failed', `入队失败: ${(finalData.title || page.title)} - ${err.message}`);
+    }
+  }
 
   return {
     title: finalData.title || page.title,

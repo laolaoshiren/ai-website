@@ -77,17 +77,37 @@ function getFrontendThemeView(themeOrId, pageName) {
 
 function renderFrontendPage(res, pageName, data = {}) {
   const { getConfig } = require('../config');
+  const { buildSeoMeta, absoluteUrl } = require('../utils/seo');
+  const config = getConfig();
   const theme = resolveFrontendTheme(
     data.previewFrontendThemeId ||
     data.frontendThemeId ||
     res.locals?.previewFrontendTheme?.id ||
-    getConfig().frontend_theme
+    config.frontend_theme
   );
   const view = getFrontendThemeView(theme, pageName);
   const fallbackView = getFrontendThemeView(DEFAULT_FRONTEND_THEME, pageName);
+  const siteUrl = config.site_url || res.locals?.siteUrl || 'http://localhost:3000';
+  const currentPath = data.canonicalPath || res.locals?.currentPath || '/';
+  const pageType = data.pageType || (data.article ? 'article' : data.category ? 'category' : pageName);
   const payload = {
     ...data,
     activeFrontendTheme: theme,
+    seoMeta: data.seoMeta || buildSeoMeta({
+      siteUrl,
+      siteTitle: res.locals?.siteTitle || config.site_title || 'AI 智能网站',
+      siteDescription: res.locals?.siteDescription || config.site_description || '',
+      currentPath,
+      canonicalUrl: data.canonicalUrl || absoluteUrl(siteUrl, currentPath),
+      pageType,
+      title: data.title,
+      description: data.metaDescription,
+      keywords: data.metaKeywords,
+      robots: data.metaRobots || (res.statusCode >= 400 ? 'noindex, follow' : undefined),
+      ogImage: data.ogImage,
+      article: data.article,
+      category: data.category,
+    }),
   };
 
   if (view === fallbackView) return res.render(fallbackView, payload);

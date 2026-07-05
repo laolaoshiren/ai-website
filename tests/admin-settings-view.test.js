@@ -68,7 +68,7 @@ test('admin settings page switches sections with folder tabs', async () => {
   });
   const document = dom.window.document;
 
-  assert.equal(document.querySelectorAll('[data-settings-tab]').length, 5);
+  assert.equal(document.querySelectorAll('[data-settings-tab]').length, 6);
   assert.equal(document.querySelector('[data-settings-tab="site"]').getAttribute('aria-selected'), 'true');
   assert.equal(document.querySelector('[data-settings-pane="site"]').hidden, false);
   assert.equal(document.querySelector('[data-settings-pane="search"]').hidden, true);
@@ -79,6 +79,44 @@ test('admin settings page switches sections with folder tabs', async () => {
   assert.equal(document.querySelector('[data-settings-tab="search"]').getAttribute('aria-selected'), 'true');
   assert.equal(document.querySelector('[data-settings-pane="site"]').hidden, true);
   assert.equal(document.querySelector('[data-settings-pane="search"]').hidden, false);
+});
+
+test('admin settings page exposes indexing push and quality gate controls', async () => {
+  const html = await ejs.renderFile(
+    path.join(__dirname, '..', 'views', 'admin', 'settings.ejs'),
+    {
+      title: '系统设置',
+      currentPath: '/admin/settings',
+      csrfToken: 'token',
+      success: '',
+      error: '',
+      config: {
+        site_title: 'AI 纪元',
+        site_url: 'https://aiweb.bt199.com',
+        site_language: 'zh-CN',
+        indexing_push_enabled: '1',
+        indexnow_enabled: '1',
+        indexnow_key: '0123456789abcdef0123456789abcdef',
+        baidu_push_enabled: '0',
+        baidu_push_endpoint: '',
+        indexing_quality_gate_enabled: '1',
+        indexing_min_words: '800',
+        indexing_min_fact_anchors: '2',
+        indexing_require_sources: '0',
+        work_mode: 'smart',
+        rage_level: '3',
+      },
+    },
+    { views: [path.join(__dirname, '..', 'views', 'admin')] },
+  );
+
+  assert.match(html, /data-settings-tab="indexing"/);
+  assert.match(html, /name="indexing_push_enabled"/);
+  assert.match(html, /name="indexnow_key"/);
+  assert.match(html, /0123456789abcdef0123456789abcdef\.txt/);
+  assert.match(html, /name="baidu_push_endpoint"/);
+  assert.match(html, /name="indexing_min_words"/);
+  assert.match(html, /name="indexing_require_sources"/);
 });
 
 test('admin settings page exposes the MoA mode switch', async () => {

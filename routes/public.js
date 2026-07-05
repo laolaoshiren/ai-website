@@ -10,11 +10,30 @@ const { buildPagination } = require('./pagination');
 const { buildArticleRelations } = require('./article-relations');
 const { renderFrontendPage } = require('./frontend-theme');
 const { prepareArticleImageForView, prepareArticlesForView } = require('../ai/article-image');
+const {
+  encodeSlug,
+  escapeXml,
+  filterIndexableArticles,
+  evaluateArticleIndexability,
+  buildSitemapIndex,
+  buildCategorySitemap,
+  buildArticleSitemap,
+  buildImageSitemap,
+  buildRobotsTxt,
+  sourceSignals,
+} = require('../utils/seo');
+
+function indexablePublishedPages(limit = 10000, categoryId = null) {
+  const config = getConfig();
+  const pages = getPublishedPages(limit, 0, categoryId);
+  return filterIndexableArticles(pages, { config });
+}
 
 // 首页
 router.get('/', (req, res) => {
-  const featured = prepareArticlesForView(getPublishedPages(5, 0).filter(p => p.featured));
-  const latest = prepareArticlesForView(getPublishedPages(12));
+  const candidates = indexablePublishedPages(10000);
+  const featured = prepareArticlesForView(candidates.filter(p => p.featured).slice(0, 5));
+  const latest = prepareArticlesForView(candidates.slice(0, 12));
   const categories = getCategories();
   renderFrontendPage(res, 'home', {
     title: getConfig().site_title || 'AI 智能网站',
@@ -27,7 +46,7 @@ router.get('/', (req, res) => {
 router.get('/api/more-articles', (req, res) => {
   const page = Math.max(1, parseInt(req.query.page) || 2);
   const limit = 12;
-  const articles = prepareArticlesForView(getPublishedPages(limit, (page - 1) * limit));
+  const articles = prepareArticlesForView(indexablePublishedPages(10000).slice((page - 1) * limit, page * limit));
   const hasMore = articles.length === limit;
   res.json({
     articles: articles.map(a => ({
@@ -50,7 +69,7 @@ router.get('/category/:slug', (req, res) => {
   const category = getCategoryBySlug(slug);
   if (!category) return renderFrontendPage(res.status(404), '404', { title: '栏目不存在', latest: [] });
   const limit = 12;
-  const allArticles = getPublishedPages(10000, 0, category.id);
+  const allArticles = indexablePublishedPages(10000, category.id);
   const pagination = buildPagination({
     totalItems: allArticles.length,
     requestedPage: req.query.page,
@@ -72,7 +91,7 @@ router.get('/search', (req, res) => {
   const limit = 12;
   let results = [];
   if (q) {
-    const all = getPublishedPages(1000);
+    const all = indexablePublishedPages(10000);
     const qLower = q.toLowerCase();
     results = all.filter(p =>
       (p.title || '').toLowerCase().includes(qLower) ||
@@ -89,16 +108,80 @@ router.get('/search', (req, res) => {
     query: { q },
   });
   const articles = prepareArticlesForView(results.slice(pagination.offset, pagination.offset + pagination.perPage));
-  renderFrontendPage(res, 'search', { title: q ? '搜索: ' + q : '搜索', q, articles, pagination, total });
+  renderFrontendPage(res, 'search', { title: q ? '搜索: ' + q : '搜索', q, articles, pagination, total, metaRobots: 'noindex, follow' });
 });
 
 // 归档
 router.get('/archive', (req, res) => {
-  const all = getPublishedPages(10000);
+  const all = indexablePublishedPages(10000);
   const pagination = buildArchivePagination(all, req.query.page, {
     perPage: ARCHIVE_ARTICLES_PER_PAGE,
   });
   renderFrontendPage(res, 'archive', { title: '文章归档', ...pagination });
+});
+
+router.get('/about', (req, res) => {
+  const config = getConfig();
+  renderFrontendPage(res, 'static', {
+    title: '关于本站',
+    pageType: 'about',
+    metaDescription: `${config.site_title || '本站'} 是由 AI Agent 自动维护的内容站，聚焦${config.site_theme || '站点主题'}。`,
+    staticPage: {
+      kicker: 'About',
+      title: '关于本站',
+      sections: [
+        { heading: '站点定位', body: config.site_description || '本站由 AI Agent 自动维护，持续完成选题、采集、写作、审核、发布和 SEO 更新。' },
+        { heading: '内容生成方式', body: '文章由 AI Agent 基于公开信息生成，并经过自动质量检测、风格检查、栏目归属检查和发布门槛判断。页面会明确标注 AI 生成属性。' },
+        { heading: '持续改进', body: '系统会根据搜索、阅读和质量日志不断调整选题与内容结构，目标是在尽量少人工干预的情况下维持稳定更新。' },
+      ],
+    },
+  });
+});
+
+router.get('/editorial-policy', (req, res) => {
+  renderFrontendPage(res, 'static', {
+    title: '编辑政策',
+    pageType: 'editorial_policy',
+    metaDescription: '本站 AI 内容生成、审核、收录和更正原则。',
+    staticPage: {
+      kicker: 'Editorial Policy',
+      title: '编辑政策',
+      sections: [
+        { heading: '选题原则', body: '优先选择与站点主题一致、具有明确事实锚点和可读价值的话题，避免批量堆砌低信息密度内容。' },
+        { heading: '质量门槛', body: '文章发布前需通过基础完整性、栏目归属、正文长度、SEO 摘要和风格自然度检查；未达标内容不会进入 sitemap。' },
+        { heading: 'AI 生成说明', body: '本站内容由 AI 生成或辅助生成，可能存在遗漏或滞后。涉及投资、医疗、法律等高风险决策时，请以权威机构和官方信息为准。' },
+        { heading: '更正机制', body: '系统会在后续 SEO 审计、用户体验检测和内容质量检查中识别问题文章，并安排重写、修订或从索引候选中移除。' },
+      ],
+    },
+  });
+});
+
+router.get('/author/ai-editorial-team', (req, res) => {
+  const config = getConfig();
+  renderFrontendPage(res, 'static', {
+    title: `${config.site_title || '本站'} AI 编辑部`,
+    pageType: 'author',
+    metaDescription: `${config.site_title || '本站'} AI 编辑部负责自动选题、写作、审核和持续优化。`,
+    staticPage: {
+      kicker: 'Author',
+      title: `${config.site_title || '本站'} AI 编辑部`,
+      sections: [
+        { heading: '职责', body: 'AI 编辑部由站点规划、资讯采集、写作、内容审核、配图、SEO 和数据分析等 Agent 组成，负责站点的日常自治运营。' },
+        { heading: '审核流程', body: '每篇文章会经过内容完整性、栏目有效性、风格自然度和索引质量门槛检查；需要配图时还会进行图片技术和语义审核。' },
+        { heading: '署名说明', body: '该署名代表本站自动化编辑系统，不代表单一自然人观点。' },
+      ],
+    },
+  });
+});
+
+router.get(['/indexnow-key.txt', '/:key.txt'], (req, res, next) => {
+  const db = require('../db/database');
+  const { getOrCreateIndexNowKey } = require('../utils/search-engine-submit');
+  const key = getOrCreateIndexNowKey(db);
+  const requestedKey = req.params.key || key;
+  if (requestedKey !== key) return next();
+  res.set('Content-Type', 'text/plain');
+  res.send(key);
 });
 
 // 文章详情
@@ -111,15 +194,17 @@ router.get('/article/:slug', (req, res) => {
   }
   const safeArticle = prepareArticleImageForView(article);
   const config = getConfig();
+  const allArticles = getPublishedPages(10000);
+  const indexability = evaluateArticleIndexability(safeArticle, { config, allArticles });
 
   // 获取所有已发布文章，计算上下篇和相关推荐
-  const allArticles = getPublishedPages(1000);
-  const currentIndex = allArticles.findIndex(a => a.id === safeArticle.id);
-  const prevArticle = currentIndex > 0 ? prepareArticleImageForView(allArticles[currentIndex - 1]) : null;
-  const nextArticle = currentIndex < allArticles.length - 1 ? prepareArticleImageForView(allArticles[currentIndex + 1]) : null;
+  const indexableArticles = filterIndexableArticles(allArticles, { config });
+  const currentIndex = indexableArticles.findIndex(a => a.id === safeArticle.id);
+  const prevArticle = currentIndex > 0 ? prepareArticleImageForView(indexableArticles[currentIndex - 1]) : null;
+  const nextArticle = currentIndex >= 0 && currentIndex < indexableArticles.length - 1 ? prepareArticleImageForView(indexableArticles[currentIndex + 1]) : null;
 
   // 相关文章与同主题阅读路径：同栏目、关键词重合和阅读量综合排序
-  const relations = buildArticleRelations(safeArticle, allArticles, {
+  const relations = buildArticleRelations(safeArticle, indexableArticles, {
     relatedLimit: 3,
     pathLimit: 4,
   });
@@ -137,28 +222,44 @@ router.get('/article/:slug', (req, res) => {
     siteUrl: config.site_url || 'http://localhost:3000',
     metaDescription: safeArticle.seo_description || safeArticle.summary,
     metaKeywords: safeArticle.seo_keywords,
+    metaRobots: indexability.indexable ? 'index, follow' : 'noindex, follow',
     prevArticle, nextArticle, relatedArticles, topicPath, wordCount, readTime,
+    articleSources: sourceSignals(safeArticle).links,
   });
 });
 
-// Sitemap
+// Sitemap index
 router.get('/sitemap.xml', (req, res) => {
   const config = getConfig();
-  const siteUrl = config.site_url || 'http://localhost:3000';
-  const pages = getPublishedPages(1000);
-  const categories = getCategories();
+  const xml = buildSitemapIndex({ siteUrl: config.site_url || 'http://localhost:3000' });
+  res.set('Content-Type', 'application/xml');
+  res.send(xml);
+});
 
-  let xml = '<?xml version="1.0" encoding="UTF-8"?>\n';
-  xml += '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n';
-  xml += `  <url><loc>${siteUrl}/</loc><changefreq>daily</changefreq><priority>1.0</priority></url>\n`;
-  for (const cat of categories) {
-    xml += `  <url><loc>${siteUrl}/category/${encodeSlug(cat.slug)}</loc><changefreq>daily</changefreq><priority>0.8</priority></url>\n`;
-  }
-  for (const page of pages) {
-    xml += `  <url><loc>${siteUrl}/article/${encodeSlug(page.slug)}</loc><lastmod>${(page.updated_at || '').split(' ')[0]}</lastmod><changefreq>weekly</changefreq><priority>0.6</priority></url>\n`;
-  }
-  xml += '</urlset>';
+router.get('/sitemap-index.xml', (req, res) => {
+  const config = getConfig();
+  const xml = buildSitemapIndex({ siteUrl: config.site_url || 'http://localhost:3000' });
+  res.set('Content-Type', 'application/xml');
+  res.send(xml);
+});
 
+router.get('/sitemap-categories.xml', (req, res) => {
+  const config = getConfig();
+  const xml = buildCategorySitemap({ siteUrl: config.site_url || 'http://localhost:3000', categories: getCategories() });
+  res.set('Content-Type', 'application/xml');
+  res.send(xml);
+});
+
+router.get('/sitemap-articles.xml', (req, res) => {
+  const config = getConfig();
+  const xml = buildArticleSitemap({ siteUrl: config.site_url || 'http://localhost:3000', articles: getPublishedPages(10000), config });
+  res.set('Content-Type', 'application/xml');
+  res.send(xml);
+});
+
+router.get('/sitemap-images.xml', (req, res) => {
+  const config = getConfig();
+  const xml = buildImageSitemap({ siteUrl: config.site_url || 'http://localhost:3000', articles: getPublishedPages(10000), config });
   res.set('Content-Type', 'application/xml');
   res.send(xml);
 });
@@ -166,8 +267,7 @@ router.get('/sitemap.xml', (req, res) => {
 // Robots.txt
 router.get('/robots.txt', (req, res) => {
   const config = getConfig();
-  const siteUrl = config.site_url || 'http://localhost:3000';
-  const txt = `User-agent: *\nAllow: /\nDisallow: /admin/\nDisallow: /api/\n\nSitemap: ${siteUrl}/sitemap.xml\n`;
+  const txt = buildRobotsTxt({ siteUrl: config.site_url || 'http://localhost:3000' });
   res.set('Content-Type', 'text/plain');
   res.send(txt);
 });
@@ -176,13 +276,13 @@ router.get('/robots.txt', (req, res) => {
 router.get('/rss.xml', (req, res) => {
   const config = getConfig();
   const siteUrl = config.site_url || 'http://localhost:3000';
-  const pages = getPublishedPages(20);
+  const pages = indexablePublishedPages(10000).slice(0, 20);
 
   let xml = '<?xml version="1.0" encoding="UTF-8"?>\n';
   xml += '<rss version="2.0"><channel>\n';
-  xml += `  <title>${config.site_title || 'AI 智能网站'}</title>\n`;
-  xml += `  <link>${siteUrl}</link>\n`;
-  xml += `  <description>${config.site_description || ''}</description>\n`;
+  xml += `  <title>${escapeXml(config.site_title || 'AI 智能网站')}</title>\n`;
+  xml += `  <link>${escapeXml(siteUrl)}</link>\n`;
+  xml += `  <description>${escapeXml(config.site_description || '')}</description>\n`;
   xml += `  <language>${config.site_language || 'zh-CN'}</language>\n`;
   for (const page of pages) {
     xml += '  <item>\n';
@@ -197,21 +297,5 @@ router.get('/rss.xml', (req, res) => {
   res.set('Content-Type', 'application/rss+xml');
   res.send(xml);
 });
-
-function escapeXml(str) {
-  return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
-}
-
-/**
- * 编码 URL 路径中的 slug 部分（保留 / 和 scheme://host）
- */
-function encodeSlug(slug) {
-  // 对 slug 中的非 ASCII 字符做百分号编码
-  return String(slug).split('/').map(part => {
-    // 只编码包含非 ASCII 字符的部分
-    if (/[^\x00-\x7F]/.test(part)) return encodeURIComponent(part);
-    return part;
-  }).join('/');
-}
 
 module.exports = router;
