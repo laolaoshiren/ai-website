@@ -7,6 +7,16 @@ const { callAIForJSON } = require('./client');
 const { getSEOPrompt } = require('./prompts');
 const { getPublishedPages, getCategories } = require('../db/database');
 const { getConfig } = require('../config');
+const {
+  buildSitemapIndex,
+  buildCategorySitemap,
+  buildArticleSitemap,
+  buildImageSitemap,
+  buildRobotsTxt,
+  encodeSlug,
+  escapeXml,
+  filterIndexableArticles,
+} = require('../utils/seo');
 
 async function updateSEO() {
   const pages = getPublishedPages(1000);
@@ -15,9 +25,9 @@ async function updateSEO() {
   const siteUrl = config.site_url || 'http://localhost:3000';
 
   // 同时更新 sitemap 和 robots.txt（这些可以本地生成，不需要 AI）
-  generateSitemap(pages, categories, siteUrl);
+  generateSitemaps(pages, categories, config, siteUrl);
   generateRobotsTxt(siteUrl);
-  generateRSS(pages, config, siteUrl);
+  generateRSS(filterIndexableArticles(pages, { config }), config, siteUrl);
 
   // 可选：让 AI 分析 SEO 问题
   if (pages.length > 5) {
@@ -48,29 +58,20 @@ async function updateSEO() {
   return { pages: pages.length };
 }
 
-function generateSitemap(pages, categories, siteUrl) {
-  let xml = '<?xml version="1.0" encoding="UTF-8"?>\n';
-  xml += '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n';
-  xml += `  <url><loc>${siteUrl}/</loc><changefreq>daily</changefreq><priority>1.0</priority></url>\n`;
-  for (const cat of categories) {
-    xml += `  <url><loc>${siteUrl}/category/${cat.slug}</loc><changefreq>daily</changefreq><priority>0.8</priority></url>\n`;
-  }
-  for (const page of pages) {
-    const lastmod = (page.updated_at || '').split(' ')[0];
-    xml += `  <url><loc>${siteUrl}/article/${page.slug}</loc>`;
-    if (lastmod) xml += `<lastmod>${lastmod}</lastmod>`;
-    xml += `<changefreq>weekly</changefreq><priority>${page.featured ? '0.9' : '0.6'}</priority></url>\n`;
-  }
-  xml += '</urlset>';
+function writePublicFile(name, content) {
+  fs.writeFileSync(path.join(__dirname, '..', 'public', name), content, 'utf8');
+}
 
-  const filePath = path.join(__dirname, '..', 'public', 'sitemap.xml');
-  fs.writeFileSync(filePath, xml, 'utf8');
+function generateSitemaps(pages, categories, config, siteUrl) {
+  writePublicFile('sitemap.xml', buildSitemapIndex({ siteUrl }));
+  writePublicFile('sitemap-index.xml', buildSitemapIndex({ siteUrl }));
+  writePublicFile('sitemap-categories.xml', buildCategorySitemap({ siteUrl, categories }));
+  writePublicFile('sitemap-articles.xml', buildArticleSitemap({ siteUrl, articles: pages, config }));
+  writePublicFile('sitemap-images.xml', buildImageSitemap({ siteUrl, articles: pages, config }));
 }
 
 function generateRobotsTxt(siteUrl) {
-  const txt = `User-agent: *\nAllow: /\nDisallow: /admin/\nDisallow: /api/\n\nSitemap: ${siteUrl}/sitemap.xml\n`;
-  const filePath = path.join(__dirname, '..', 'public', 'robots.txt');
-  fs.writeFileSync(filePath, txt, 'utf8');
+  writePublicFile('robots.txt', buildRobotsTxt({ siteUrl }));
 }
 
 function generateRSS(pages, config, siteUrl) {
@@ -84,8 +85,8 @@ function generateRSS(pages, config, siteUrl) {
   for (const page of pages.slice(0, 20)) {
     xml += '  <item>\n';
     xml += `    <title>${escapeXml(page.title)}</title>\n`;
-    xml += `    <link>${siteUrl}/article/${page.slug}</link>\n`;
-    xml += `    <guid isPermaLink="true">${siteUrl}/article/${page.slug}</guid>\n`;
+    xml += `    <link>${siteUrl}/article/${encodeSlug(page.slug)}</link>\n`;
+    xml += `    <guid isPermaLink="true">${siteUrl}/article/${encodeSlug(page.slug)}</guid>\n`;
     xml += `    <description>${escapeXml(page.summary || '')}</description>\n`;
     if (page.published_at) xml += `    <pubDate>${new Date(page.published_at).toUTCString()}</pubDate>\n`;
     xml += '  </item>\n';
@@ -94,10 +95,6 @@ function generateRSS(pages, config, siteUrl) {
 
   const filePath = path.join(__dirname, '..', 'public', 'rss.xml');
   fs.writeFileSync(filePath, xml, 'utf8');
-}
-
-function escapeXml(str) {
-  return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
 module.exports = { updateSEO };

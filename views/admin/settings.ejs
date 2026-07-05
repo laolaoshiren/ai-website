@@ -12,6 +12,9 @@
       <button type="button" id="settings-tab-search" class="settings-folder-tab" role="tab" aria-selected="false" data-settings-tab="search" data-settings-target="search">
         <span>搜索引擎</span><strong>Tavily</strong>
       </button>
+      <button type="button" id="settings-tab-indexing" class="settings-folder-tab" role="tab" aria-selected="false" data-settings-tab="indexing" data-settings-target="indexing">
+        <span>收录推送</span><strong>SEO</strong>
+      </button>
       <button type="button" id="settings-tab-ai" class="settings-folder-tab" role="tab" aria-selected="false" data-settings-tab="ai" data-settings-target="ai">
         <span>AI 功能</span><strong>MoA</strong>
       </button>
@@ -114,6 +117,76 @@
           </div>
         </div>
         <div class="form-actions"><button type="submit" class="btn btn-primary btn-lg">💾 保存搜索设置</button></div>
+      </form>
+    </div>
+
+    <div class="settings-tab-pane" role="tabpanel" aria-labelledby="settings-tab-indexing" data-settings-pane="indexing" hidden>
+      <form method="POST" action="/admin/settings" class="settings-section-form">
+        <input type="hidden" name="csrf_token" value="<%= csrfToken %>">
+        <div class="settings-pane-header">
+          <h2>收录推送与索引质量</h2>
+          <p class="text-muted">文章发布后自动向 IndexNow/Bing 推送；百度需要在站长平台复制完整主动推送接口。推送只加快发现，不保证搜索引擎一定收录。</p>
+        </div>
+
+        <div class="settings-feature-grid">
+          <section class="settings-feature-box">
+            <h3>搜索引擎主动推送</h3>
+            <input type="hidden" name="indexing_push_enabled" value="0">
+            <label class="toggle-row">
+              <input type="checkbox" name="indexing_push_enabled" value="1" <%= config.indexing_push_enabled !== '0' ? 'checked' : '' %>>
+              <span>文章发布后自动推送 URL</span>
+            </label>
+
+            <input type="hidden" name="indexnow_enabled" value="0">
+            <label class="toggle-row">
+              <input type="checkbox" name="indexnow_enabled" value="1" <%= config.indexnow_enabled !== '0' ? 'checked' : '' %>>
+              <span>启用 IndexNow / Bing 推送</span>
+            </label>
+
+            <div class="form-group">
+              <label>IndexNow Key</label>
+              <input type="text" name="indexnow_key" value="<%= config.indexnow_key || '' %>" placeholder="留空自动生成 32 位 key">
+              <small>Key 文件地址：<code><%= (config.site_url || 'http://localhost:3000').replace(/\/+$/, '') %>/<%= config.indexnow_key || 'indexnow-key' %>.txt</code></small>
+            </div>
+
+            <input type="hidden" name="baidu_push_enabled" value="0">
+            <label class="toggle-row">
+              <input type="checkbox" name="baidu_push_enabled" value="1" <%= config.baidu_push_enabled === '1' ? 'checked' : '' %>>
+              <span>启用百度主动推送</span>
+            </label>
+            <div class="form-group">
+              <label>百度主动推送完整接口</label>
+              <textarea class="settings-textarea settings-compact-textarea" name="baidu_push_endpoint" rows="2" placeholder="https://data.zz.baidu.com/urls?site=https://example.com&token=..."><%= config.baidu_push_endpoint || '' %></textarea>
+              <small>直接粘贴百度站长平台提供的接口 URL；日志会自动隐藏 token。</small>
+            </div>
+          </section>
+
+          <section class="settings-feature-box">
+            <h3>可索引质量门槛</h3>
+            <p class="text-muted">未达门槛的文章仍可访问，但会输出 noindex，并从 sitemap/RSS/首页候选中移除，避免批量低质页面拖累整站。</p>
+            <input type="hidden" name="indexing_quality_gate_enabled" value="0">
+            <label class="toggle-row">
+              <input type="checkbox" name="indexing_quality_gate_enabled" value="1" <%= config.indexing_quality_gate_enabled !== '0' ? 'checked' : '' %>>
+              <span>启用索引质量门槛</span>
+            </label>
+            <div class="form-grid settings-feature-fields">
+              <div class="form-group">
+                <label>最少正文长度</label>
+                <input type="number" name="indexing_min_words" min="200" max="5000" value="<%= config.indexing_min_words || '800' %>">
+              </div>
+              <div class="form-group">
+                <label>最少事实锚点</label>
+                <input type="number" name="indexing_min_fact_anchors" min="0" max="20" value="<%= config.indexing_min_fact_anchors || '2' %>">
+              </div>
+            </div>
+            <input type="hidden" name="indexing_require_sources" value="0">
+            <label class="toggle-row">
+              <input type="checkbox" name="indexing_require_sources" value="1" <%= config.indexing_require_sources === '1' ? 'checked' : '' %>>
+              <span>必须有来源链接才允许进入索引候选</span>
+            </label>
+          </section>
+        </div>
+        <div class="form-actions"><button type="submit" class="btn btn-primary btn-lg">保存收录设置</button></div>
       </form>
     </div>
 

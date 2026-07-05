@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="<%= siteLanguage %>">
+<head>
+  <%- include('partials/head') %>
+</head>
+<body class="lf-body">
+  <div class="lf-aurora" aria-hidden="true"><span class="lf-aurora-blob lf-aurora-1"></span><span class="lf-aurora-blob lf-aurora-2"></span><span class="lf-aurora-grid"></span></div>
+  <%- include('partials/header') %>
+  <main>
+    <section class="lf-article-hero">
+      <div class="lf-container lf-article-hero-inner">
+        <div class="lf-article-hero-copy">
+          <span class="lf-section-tag"><%= staticPage && staticPage.kicker ? staticPage.kicker : 'Info' %></span>
+          <h1><%= staticPage && staticPage.title ? staticPage.title : title %></h1>
+          <% if (typeof metaDescription !== 'undefined' && metaDescription) { %><p class="lf-article-summary"><%= metaDescription %></p><% } %>
+        </div>
+      </div>
+    </section>
+    <div class="lf-container">
+      <article class="lf-prose">
+        <% (staticPage && staticPage.sections ? staticPage.sections : []).forEach(function(section) { %>
+          <h2><%= section.heading %></h2>
+          <p><%= section.body %></p>
+        <% }); %>
+      </article>
+    </div>
+  </main>
+  <%- include('partials/footer') %>
+</body>
+</html>

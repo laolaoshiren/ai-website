@@ -1,0 +1,30 @@
+<%
+  var seo = typeof seoMeta !== 'undefined' && seoMeta ? seoMeta : {};
+  var seoTitle = seo.title || (typeof title !== 'undefined' && title ? title + ' · ' + siteTitle : siteTitle);
+  var seoDescription = seo.description || (typeof metaDescription !== 'undefined' ? metaDescription : siteDescription) || '';
+  var seoRobots = seo.robots || (typeof metaRobots !== 'undefined' ? metaRobots : 'index, follow');
+  var seoCanonical = seo.canonicalUrl || ((typeof siteUrl !== 'undefined' ? siteUrl : '') + (typeof currentPath !== 'undefined' ? currentPath : ''));
+  var seoOgImage = seo.ogImage || ((typeof siteUrl !== 'undefined' ? siteUrl : '') + '/favicon.svg');
+  var seoKeywords = seo.keywords || (typeof metaKeywords !== 'undefined' ? metaKeywords : '');
+%>
+<title><%= seoTitle %></title>
+<meta name="description" content="<%= seoDescription %>">
+<% if (seoKeywords) { %>
+<meta name="keywords" content="<%= seoKeywords %>">
+<% } %>
+<meta name="robots" content="<%= seoRobots %>">
+<link rel="canonical" href="<%= seoCanonical %>">
+<meta property="og:type" content="<%= seo.ogType || (typeof article !== 'undefined' ? 'article' : 'website') %>">
+<meta property="og:title" content="<%= seo.ogTitle || (typeof title !== 'undefined' ? title : siteTitle) %>">
+<meta property="og:description" content="<%= seo.ogDescription || seoDescription %>">
+<meta property="og:site_name" content="<%= siteTitle %>">
+<meta property="og:url" content="<%= seoCanonical %>">
+<meta property="og:image" content="<%= seoOgImage %>">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="<%= seo.ogTitle || (typeof title !== 'undefined' ? title : siteTitle) %>">
+<meta name="twitter:description" content="<%= seo.ogDescription || seoDescription %>">
+<meta name="twitter:image" content="<%= seoOgImage %>">
+<link rel="alternate" type="application/rss+xml" title="<%= siteTitle %>" href="/rss.xml">
+<% if (seo.jsonLd) { %>
+<script type="application/ld+json"><%- seo.jsonLd %></script>
+<% } %>

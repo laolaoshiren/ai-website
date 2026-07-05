@@ -26,7 +26,6 @@ app.use('/generated-images', express.static(path.join(__dirname, 'data', 'genera
   maxAge: '30d',
   immutable: true,
 }));
-app.use(express.static(path.join(__dirname, 'public')));
 app.set('view engine', 'ejs');
 app.set('views', path.join(__dirname, 'views'));
 
@@ -53,6 +52,7 @@ const apiRoutes = require('./routes/api');
 app.use('/admin', adminRoutes);
 app.use('/api', apiRoutes);
 app.use('/', publicRoutes);
+app.use(express.static(path.join(__dirname, 'public')));
 
 // favicon fallback: generate on-demand if missing
 app.get('/favicon.svg', (req, res) => {

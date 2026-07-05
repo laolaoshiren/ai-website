@@ -23,6 +23,7 @@ views/themes/<template-id>/
   category.ejs
   archive.ejs
   search.ejs
+  static.ejs
   404.ejs
   partials/
     head.ejs
@@ -51,6 +52,7 @@ food-journal
 - `category`：栏目页。
 - `archive`：归档页。
 - `search`：搜索页。
+- `static`：关于本站、编辑政策、作者页等信任页面。
 - `404`：错误页。
 
 每个页面都应该是完整 HTML 文档，至少包含：
@@ -74,7 +76,7 @@ food-journal
 
 ## 4. 必需 partial
 
-- `head.ejs`：SEO meta、标题、CSS 引入。
+- `head.ejs`：明暗模式初始化、公共 SEO meta、CSS 引入。SEO meta 必须通过 `<%- include('../../../partials/seo-meta') %>` 输出，不能在每套模板里重新手写 canonical、robots、OG 或 JSON-LD。
 - `header.ejs`：站点顶部导航。
 - `footer.ejs`：页脚。
 - `article-card.ejs`：文章列表卡片。
@@ -83,6 +85,7 @@ food-journal
 CSS 必须使用独立文件：
 
 ```html
+<%- include('../../../partials/seo-meta') %>
 <link rel="stylesheet" href="/css/themes/<template-id>.css?v=1">
 ```
 
@@ -153,6 +156,14 @@ CSS 必须使用独立文件：
 - `total`：搜索结果总数。
 - `pagination`：分页对象。
 
+### static
+
+可用变量：
+
+- `staticPage.kicker`：页面识别短标签。
+- `staticPage.title`：页面标题。
+- `staticPage.sections`：说明段落数组，每项包含 `heading` 和 `body`。
+
 ### 404
 
 可用变量：
@@ -178,6 +189,7 @@ article.cover_thumbnail
 article.card_image
 article.image_alt
 article.image_review_status
+articleSources
 ```
 
 图片使用规则：
