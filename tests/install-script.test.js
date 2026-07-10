@@ -40,6 +40,8 @@ test('readme starts with the one-command server install instruction', () => {
   assert.doesNotMatch(readme, /install\.sh \| sudo bash[^\n]*--/);
   assert.doesNotMatch(readme, /--ai-key/);
   assert.match(readme, /运行后只会询问是否需要自动设置反代域名/);
+  assert.match(readme, /一次性后台初始化令牌/);
+  assert.doesNotMatch(readme, /默认密码\s*[:：]\s*`?admin/i);
 });
 
 test('shell scripts keep Linux line endings in git', () => {

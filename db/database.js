@@ -50,7 +50,7 @@ const ALLOWED_EVENT_TYPES = new Set(['pageview', 'time_on_page', 'scroll_depth']
 
 const DEFAULT_DATA = {
   // 管理员账户
-  admin: { password: '', setup: false },
+  admin: { password: '', setup: false, auth_version: 0 },
 
   // AI 提供商列表（支持多个、备用、负载均衡）
   ai_providers: [],
@@ -188,7 +188,8 @@ async function initDb() {
   for (const key of Object.keys(DEFAULT_DATA._counters)) {
     if (!(key in data._counters)) data._counters[key] = DEFAULT_DATA._counters[key];
   }
-  if (!data.admin) data.admin = { password: '', setup: false };
+  if (!data.admin) data.admin = { password: '', setup: false, auth_version: 0 };
+  if (!Number.isInteger(data.admin.auth_version)) data.admin.auth_version = 0;
   if (!data.ai_providers) data.ai_providers = [];
   if (!data.image_providers) data.image_providers = [];
   if (!data.agent_logs) data.agent_logs = [];
@@ -373,8 +374,29 @@ function repairPublishedContentQuality(reason = 'maintenance') {
 
 // ============ 管理员 ============
 function getAdmin() { return getDb().admin; }
+function initializeAdminPassword(password) {
+  return withLock(() => {
+    const current = getDb().admin || { password: '', setup: false, auth_version: 0 };
+    if (current.setup) return false;
+    getDb().admin = {
+      password,
+      setup: true,
+      auth_version: (parseInt(current.auth_version, 10) || 0) + 1,
+    };
+    scheduleSave();
+    return true;
+  });
+}
 function setAdminPassword(password) {
-  return withLock(() => { getDb().admin = { password, setup: true }; scheduleSave(); });
+  return withLock(() => {
+    const current = getDb().admin || { auth_version: 0 };
+    getDb().admin = {
+      password,
+      setup: true,
+      auth_version: (parseInt(current.auth_version, 10) || 0) + 1,
+    };
+    scheduleSave();
+  });
 }
 
 // ============ AI 提供商 ============
@@ -839,7 +861,7 @@ function deleteFriendLink(id) {
 
 module.exports = {
   initDb, getDb, saveDb, ensureDefaultSchedules, ensureDefaultSettings, repairProviderAutoDisables,
-  getAdmin, setAdminPassword,
+  getAdmin, initializeAdminPassword, setAdminPassword,
   getAIProviders, getActiveAIProvider, addAIProvider, updateAIProvider, deleteAIProvider, incrementProviderUsage,
   getImageProviders, addImageProvider, updateImageProvider, deleteImageProvider, incrementImageProviderUsage,
   getSetting, setSetting, getAllSettings,

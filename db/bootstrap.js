@@ -1,21 +1,61 @@
 /**
  * 一键启动脚本
- * 自动初始化数据库、设置管理员密码、迁移旧配置、启动服务器
+ * 自动初始化数据库、准备安全的管理员首次设置、迁移旧配置
  */
-const path = require('path');
-const fs = require('fs');
-const crypto = require('crypto');
-const { initDb, setAdminPassword, addAIProvider, getAIProviders, setSetting, getAdmin } = require('./database');
+const {
+  initDb,
+  addAIProvider,
+  getAIProviders,
+  setSetting,
+  getSetting,
+  getAdmin,
+  saveDb,
+} = require('./database');
+const {
+  ADMIN_SETUP_TOKEN_HASH_SETTING,
+  ADMIN_SETUP_TOKEN_CREATED_AT_SETTING,
+  generateAdminSetupToken,
+  hashAdminSetupToken,
+  isInsecureDefaultAdmin,
+} = require('../utils/admin-security');
+
+function prepareAdminSetup() {
+  const admin = getAdmin();
+  if (isInsecureDefaultAdmin(admin)) {
+    admin.password = '';
+    admin.setup = false;
+    admin.auth_version = (parseInt(admin.auth_version, 10) || 0) + 1;
+    setSetting('_sessions', '{}');
+    console.log('⚠️  检测到不安全的默认后台密码，已强制重新初始化');
+  }
+
+  if (admin.setup) {
+    if (getSetting(ADMIN_SETUP_TOKEN_HASH_SETTING)) setSetting(ADMIN_SETUP_TOKEN_HASH_SETTING, '');
+    if (getSetting(ADMIN_SETUP_TOKEN_CREATED_AT_SETTING)) setSetting(ADMIN_SETUP_TOKEN_CREATED_AT_SETTING, '');
+    return;
+  }
+
+  const configuredToken = String(process.env.ADMIN_SETUP_TOKEN || '').trim();
+  if (configuredToken && configuredToken.length < 20) {
+    throw new Error('ADMIN_SETUP_TOKEN 至少需要 20 个字符');
+  }
+  const setupToken = configuredToken || generateAdminSetupToken();
+  setSetting(ADMIN_SETUP_TOKEN_HASH_SETTING, hashAdminSetupToken(setupToken));
+  setSetting(ADMIN_SETUP_TOKEN_CREATED_AT_SETTING, String(Date.now()));
+  setSetting('_sessions', '{}');
+  saveDb();
+
+  if (configuredToken) {
+    console.log('🔐 后台尚未初始化，请使用 ADMIN_SETUP_TOKEN 完成首次设置');
+  } else {
+    console.log(`🔐 一次性后台初始化令牌（60 分钟有效）: ${setupToken}`);
+    console.log('   请访问 /admin/setup，完成后该令牌立即失效');
+  }
+}
 
 async function bootstrap() {
   await initDb();
-
-  // 设置默认管理员密码 (admin)
-  const admin = getAdmin();
-  if (!admin.setup) {
-    setAdminPassword(crypto.createHash('sha256').update('admin').digest('hex'));
-    console.log('✅ 管理员密码已设置为: admin');
-  }
+  prepareAdminSetup();
 
   // 旧服务器迁移逻辑已移除（无用代码，原为 fetch localhost:3000）
 
@@ -41,4 +81,4 @@ async function bootstrap() {
   }
 }
 
-module.exports = { bootstrap };
+module.exports = { bootstrap, prepareAdminSetup };

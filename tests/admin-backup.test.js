@@ -36,6 +36,8 @@ test('backup zip stores every selected section as an independent JSON file', asy
     data.friend_links = [{ id: 4, name: 'Friend', url: 'https://example.com' }];
     data.settings.tavily_api_key = 'tvly-a\ntvly-b';
     data.settings.site_title = 'Backup Site';
+    data.settings._admin_setup_token_hash = 'secret-setup-token-hash';
+    data.settings._admin_setup_token_created_at = '123456789';
 
     const zip = buildBackupZip(BACKUP_SECTIONS.map(section => section.id));
     const files = extractZip(zip);
@@ -57,6 +59,8 @@ test('backup zip stores every selected section as an independent JSON file', asy
     assert.equal(parsed['site-settings.json'].settings.site_title, 'Backup Site');
     assert.equal(parsed['site-settings.json'].settings.tavily_api_key, undefined);
     assert.equal(parsed['site-settings.json'].settings._sessions, undefined);
+    assert.equal(parsed['site-settings.json'].settings._admin_setup_token_hash, undefined);
+    assert.equal(parsed['site-settings.json'].settings._admin_setup_token_created_at, undefined);
   });
 });
 

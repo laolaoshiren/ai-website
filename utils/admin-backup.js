@@ -12,7 +12,12 @@ const BACKUP_SECTIONS = [
 
 const SECTION_BY_ID = new Map(BACKUP_SECTIONS.map(section => [section.id, section]));
 const SECTION_BY_FILE = new Map(BACKUP_SECTIONS.map(section => [section.filename, section]));
-const SITE_SETTING_EXCLUDES = new Set(['_sessions', 'tavily_api_key']);
+const SITE_SETTING_EXCLUDES = new Set([
+  '_sessions',
+  '_admin_setup_token_hash',
+  '_admin_setup_token_created_at',
+  'tavily_api_key',
+]);
 
 function clone(value) {
   return JSON.parse(JSON.stringify(value ?? null));

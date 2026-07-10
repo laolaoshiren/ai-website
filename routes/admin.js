@@ -20,6 +20,11 @@ const { parseMultipartForm } = require('../utils/multipart-form');
 const selfUpdate = require('../utils/self-update');
 const { buildModelRankingRows, buildImageModelRankingRows, normalizeManualRankings } = require('../ai/model-intelligence');
 const { withAgentLogContext } = require('../ai/agent-log-context');
+const {
+  ADMIN_SETUP_TOKEN_HASH_SETTING,
+  ADMIN_SETUP_TOKEN_CREATED_AT_SETTING,
+  verifyAdminSetupToken,
+} = require('../utils/admin-security');
 
 // ============ 常量 ============
 const SESSION_TTL = 24 * 60 * 60 * 1000; // 24 小时
@@ -119,7 +124,13 @@ function createSession(ip) {
 
   const id = crypto.randomBytes(32).toString('hex');
   const csrf = crypto.randomBytes(32).toString('hex');
-  sessions[id] = { created: now, ip, admin: true, csrf };
+  sessions[id] = {
+    created: now,
+    ip,
+    admin: true,
+    csrf,
+    auth_version: parseInt(db.getAdmin().auth_version, 10) || 0,
+  };
   db.setSetting('_sessions', JSON.stringify(sessions));
   return { id, csrf };
 }
@@ -132,6 +143,12 @@ function getSession(sid) {
   const s = sessions[sid];
   if (!s) return null;
   if (Date.now() - s.created > SESSION_TTL) { delete sessions[sid]; db.setSetting('_sessions', JSON.stringify(sessions)); return null; }
+  const currentAuthVersion = parseInt(db.getAdmin().auth_version, 10) || 0;
+  if (!Number.isInteger(s.auth_version) || s.auth_version !== currentAuthVersion) {
+    delete sessions[sid];
+    db.setSetting('_sessions', JSON.stringify(sessions));
+    return null;
+  }
   return s;
 }
 
@@ -171,7 +188,8 @@ router.use((req, res, next) => {
 
 // ============ 登录认证中间件 ============
 function requireAuth(req, res, next) {
-  if (req.path === '/login' || req.path === '/setup') return next();
+  const publicMethod = req.method === 'GET' || req.method === 'POST';
+  if (publicMethod && (req.path === '/login' || req.path === '/setup')) return next();
   if (req.session && req.session.admin) return next();
   return res.redirect('/admin/login');
 }
@@ -213,11 +231,29 @@ router.get('/setup', (req, res) => {
 });
 
 router.post('/setup', (req, res) => {
-  const { password, password2 } = req.body;
-  if (!password || password.length < 4) return res.redirect('/admin/setup?error=' + encodeURIComponent('密码至少4位'));
-  if (password !== password2) return res.redirect('/admin/setup?error=' + encodeURIComponent('两次密码不一致'));
+  const admin = db.getAdmin();
+  if (admin.setup) return res.status(404).send('Not Found');
+
+  const { setup_token, password, password2 } = req.body;
+  const tokenValid = verifyAdminSetupToken(
+    setup_token,
+    db.getSetting(ADMIN_SETUP_TOKEN_HASH_SETTING),
+    db.getSetting(ADMIN_SETUP_TOKEN_CREATED_AT_SETTING),
+  );
+  if (!tokenValid) {
+    return res.status(403).render('admin/setup', { title: '初始化设置', error: '初始化令牌无效或已过期，请重启服务并查看最新启动日志' });
+  }
+  if (!password || password.length < 12) {
+    return res.status(400).render('admin/setup', { title: '初始化设置', error: '密码至少12位' });
+  }
+  if (password !== password2) {
+    return res.status(400).render('admin/setup', { title: '初始化设置', error: '两次密码不一致' });
+  }
   const hash = bcrypt.hashSync(password, 12);
-  db.setAdminPassword(hash);
+  if (!db.initializeAdminPassword(hash)) return res.status(404).send('Not Found');
+  db.setSetting(ADMIN_SETUP_TOKEN_HASH_SETTING, '');
+  db.setSetting(ADMIN_SETUP_TOKEN_CREATED_AT_SETTING, '');
+  db.setSetting('_sessions', '{}');
   const sess = createSession(req.ip);
   res.setHeader('Set-Cookie', `admin_session=${sess.id}; Path=/admin; HttpOnly; SameSite=Strict; Max-Age=86400${getSecureFlag(req)}`);
   res.redirect('/admin');
@@ -482,8 +518,11 @@ router.post('/change-password', requireCsrf, (req, res) => {
     oldOk = sha256 === admin.password;
   }
   if (!oldOk) return res.redirect('/admin/settings?error=' + encodeURIComponent('原密码错误'));
-  if (!new_password || new_password.length < 4) return res.redirect('/admin/settings?error=' + encodeURIComponent('新密码至少4位'));
+  if (!new_password || new_password.length < 12) return res.redirect('/admin/settings?error=' + encodeURIComponent('新密码至少12位'));
   db.setAdminPassword(bcrypt.hashSync(new_password, 12));
+  db.setSetting('_sessions', '{}');
+  const sess = createSession(req.ip);
+  res.setHeader('Set-Cookie', `admin_session=${sess.id}; Path=/admin; HttpOnly; SameSite=Strict; Max-Age=86400${getSecureFlag(req)}`);
   res.redirect('/admin/settings?success=' + encodeURIComponent('密码已修改'));
 });
 
@@ -999,3 +1038,4 @@ module.exports.normalizeImageProviderKeyInput = normalizeImageProviderKeyInput;
 module.exports.normalizeIndexNowKey = normalizeIndexNowKey;
 module.exports.normalizeAgentRoleFilter = normalizeAgentRoleFilter;
 module.exports.buildAgentLogPaginationQuery = buildAgentLogPaginationQuery;
+module.exports.getSession = getSession;

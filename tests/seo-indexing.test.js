@@ -2,6 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const ejs = require('ejs');
+const { JSDOM } = require('jsdom');
 
 const {
   buildSeoMeta,
@@ -147,4 +148,42 @@ test('frontend theme head renders canonical, robots, open graph image, and JSON-
   assert.match(html, /property="og:image" content="https:\/\/aiweb\.bt199\.com\/generated-images\/articles\/cover\.png"/);
   assert.match(html, /"@type":"Article"/);
   assert.match(html, /参考来源/);
+});
+
+test('JSON-LD safely escapes script-closing sequences from search titles', async () => {
+  const maliciousTitle = '</ScRiPt><script id="xss">globalThis.__xss = true</script>&\u2028\u2029';
+  const seoMeta = buildSeoMeta({
+    siteUrl,
+    siteTitle: 'AI 纪元',
+    siteDescription: '追踪人工智能最新进展',
+    currentPath: '/search',
+    title: `搜索: ${maliciousTitle}`,
+    pageType: 'search',
+  });
+
+  assert.doesNotMatch(seoMeta.jsonLd, /<\/script/i);
+  assert.doesNotMatch(seoMeta.jsonLd, /[<>&\u2028\u2029]/u);
+  assert.match(seoMeta.jsonLd, /\\u003c/);
+  assert.match(seoMeta.jsonLd, /\\u0026/);
+  assert.match(seoMeta.jsonLd, /\\u2028/);
+  assert.match(seoMeta.jsonLd, /\\u2029/);
+
+  const parsed = JSON.parse(seoMeta.jsonLd);
+  const webPage = parsed['@graph'].find(item => item['@type'] === 'WebPage');
+  assert.equal(webPage.name, `搜索: ${maliciousTitle}`);
+
+  const html = await ejs.renderFile(path.join(__dirname, '..', 'views', 'partials', 'seo-meta.ejs'), {
+    seoMeta,
+    siteTitle: 'AI 纪元',
+    siteDescription: '追踪人工智能最新进展',
+    siteUrl,
+    currentPath: '/search',
+    title: `搜索: ${maliciousTitle}`,
+  });
+  const dom = new JSDOM(`<html><head>${html}</head><body></body></html>`);
+  const scripts = dom.window.document.querySelectorAll('script[type="application/ld+json"]');
+  assert.equal(dom.window.document.scripts.length, 1);
+  assert.equal(scripts.length, 1);
+  assert.equal(dom.window.document.querySelector('#xss'), null);
+  assert.deepEqual(JSON.parse(scripts[0].textContent), parsed);
 });
