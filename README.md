@@ -202,6 +202,7 @@ npm start
 | `AI_BASE_URL` | AI API 地址 | `https://api.openai.com/v1` |
 | `AI_MODEL` | 模型名称 | `gpt-4o` |
 | `AI_NAME` | 提供商名称 | `AI Provider` |
+| `ADMIN_SETUP_TOKEN` | 后台首次初始化令牌（至少 20 位，可选） | 启动时随机生成 |
 | `SITE_URL` | 网站 URL | `http://localhost:3000` |
 | `SITE_TITLE` | 网站标题 | `AI 智能网站` |
 | `SITE_DESCRIPTION` | 网站描述 | `由 AI 全自动维护的高质量内容网站` |
@@ -210,10 +211,11 @@ npm start
 
 ### 首次使用
 
-1. 访问 `https://your-domain.com/admin` 登录管理后台（默认密码: `admin`）
-2. 访问 `/admin/providers` 确认 AI 提供商已配置
-3. 点击「🚀 冷启动」开始自动生成内容
-4. AI 系统将自动运行：采集 → 规划 → 写作 → 发布 → 优化
+1. 从启动日志获取 60 分钟有效的一次性后台初始化令牌：`docker compose logs ai-website`；令牌过期后重启服务即可生成新令牌
+2. 访问 `https://your-domain.com/admin/setup`，输入令牌并设置至少 12 位的管理员密码
+3. 访问 `/admin/providers` 确认 AI 提供商已配置
+4. 点击「🚀 冷启动」开始自动生成内容
+5. AI 系统将自动运行：采集 → 规划 → 写作 → 发布 → 优化
 
 ---
 

@@ -1,9 +1,8 @@
 /**
  * 一键填充高质量内容到数据库
  */
-const { initDb, addCategory, insertPage, setSetting, setAdminPassword } = require('./database');
+const { initDb, addCategory, insertPage, setSetting } = require('./database');
 const { marked } = require('marked');
-const crypto = require('crypto');
 
 async function populate() {
   await initDb();
@@ -16,8 +15,6 @@ async function populate() {
   db._counters.categories = 0;
   db._counters.pages = 0;
   require('./database').saveDb();
-
-  setAdminPassword(crypto.createHash('sha256').update('admin').digest('hex'));
 
   setSetting('site_title', 'AI 纪元');
   setSetting('site_description', '追踪人工智能最新进展，深度解读前沿技术');

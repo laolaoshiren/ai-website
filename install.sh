@@ -250,6 +250,7 @@ main() {
     printf '后台:   http://服务器IP:%s/admin\n' "$APP_PORT"
   fi
   printf '健康:   http://127.0.0.1:%s/api/health\n' "$APP_PORT"
+  warn "首次进入后台前，请运行: cd ${INSTALL_DIR} && docker compose logs ai-website，并使用一次性初始化令牌设置密码。"
   warn "安装脚本不配置 AI 提供商和站点参数。请登录后台完成网站设置、AI 提供商、Tavily、生图等配置。"
 }
 

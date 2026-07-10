@@ -62,7 +62,7 @@ server.js (入口)
 - **`ai/prompts.js`** — 所有 Agent 的 prompt 模板集中管理
 - **`config.js`** — 配置管理，带 5 秒 TTL 缓存，从数据库读取设置
 - **`db/database.js`** — JSON 文件数据库实现（CRUD 操作）
-- **`db/bootstrap.js`** — 系统初始化、数据迁移、默认密码设置
+- **`db/bootstrap.js`** — 系统初始化、数据迁移、安全的一次性后台设置令牌
 - **`db/seed-content.js`** — 初始内容种子数据
 - **`scheduler/index.js`** — 基于 node-cron 的 9 个定时任务调度器
 
