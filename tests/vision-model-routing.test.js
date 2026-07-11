@@ -198,6 +198,22 @@ test('vision capability cache is refreshed only when the probe version is stale'
   await ensureVisionProviderCapabilities([fresh], { fetchImpl });
   assert.equal(calls, 0);
 
+  const terminalRejection = {
+    ...fresh,
+    vision_models: '',
+    vision_check_results: {
+      'vision-model': {
+        supported: false,
+        probe_version: VISION_PROBE_VERSION,
+        checked_at: new Date().toISOString(),
+        error_type: 'request_rejected',
+        terminal: true,
+      },
+    },
+  };
+  await ensureVisionProviderCapabilities([terminalRejection], { fetchImpl });
+  assert.equal(calls, 0);
+
   const stale = {
     ...fresh,
     vision_check_results: {

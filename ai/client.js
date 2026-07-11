@@ -643,7 +643,7 @@ function visionModelsNeedingRefresh(provider, options = {}) {
     ).replace(' ', 'T'));
     if (!Number.isFinite(checkedAt)) return true;
     const stable = !retryingKnownGood
-      && (result.supported === true || VISION_STABLE_ERROR_TYPES.has(result.error_type) || !result.error_type);
+      && (result.supported === true || result.terminal === true || VISION_STABLE_ERROR_TYPES.has(result.error_type) || !result.error_type);
     return Date.now() - checkedAt > (stable ? stableTtlMs : retryTtlMs);
   });
 }
