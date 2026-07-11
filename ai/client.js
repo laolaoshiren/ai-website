@@ -8,7 +8,16 @@ const { selectReviewerModel, normalizeManualRankings } = require('./model-intell
 const { getAgentLogContext } = require('./agent-log-context');
 
 const DEFAULT_AI_TIMEOUT_MS = 5 * 60 * 1000;
-const DEFAULT_VISION_CAPABILITY_TTL_MS = 6 * 60 * 60 * 1000;
+const DEFAULT_VISION_CAPABILITY_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const VISION_CAPABILITY_RETRY_TTL_MS = 6 * 60 * 60 * 1000;
+const VISION_STABLE_ERROR_TYPES = new Set(['unsupported', 'invalid_probe', 'unsupported_model']);
+const VISION_PROBE_VERSION = 2;
+// Valid 64×64 solid-red PNG used by the multimodal capability probe.
+const VISION_PROBE_DATA_URL = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAAAb0lEQVR4nO3PAQkAAAyEwO9feoshgnABdLep8QUNyPEFDcjxBQ3I8QUNyPEFDcjxBQ3I8QUNyPEFDcjxBQ3I8QUNyPEFDcjxBQ3I8QUNyPEFDcjxBQ3I8QUNyPEFDcjxBQ3I8QUNyPEFDcjxBQ3IPanc8OLDQitxAAAAAElFTkSuQmCC';
+const REASONING_DECISION_VERSION = 1;
+const REASONING_DECISION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const REASONING_MIN_COMPLETION_TOKENS = 16 * 1024;
+const REASONING_MAX_COMPLETION_TOKENS = 64 * 1024;
 const REVIEW_TASKS = new Set(['style_review', 'content_review', 'image_review', 'quality_review', 'template_review']);
 const PROVIDER_COOLDOWN_MS = {
   auth: 60 * 60 * 1000,
@@ -123,6 +132,319 @@ function chooseProviderCredential(provider, options = {}) {
   };
 }
 
+function normalizeModelName(model) {
+  return String(model || '').trim().toLowerCase();
+}
+
+function isOpenRouterProvider(provider = {}) {
+  return /openrouter/i.test(String(provider.name || '')) || /openrouter\.ai/i.test(String(provider.base_url || ''));
+}
+
+function reasoningEffortsForModel(model) {
+  const name = normalizeModelName(model);
+  if (!name || /^(?:auto|openrouter\/(?:auto|free))(?::.*)?$/i.test(name)) return [];
+  if (/(?:^|\/)gpt-5\.6(?:[-/:]|$)/i.test(name)) return ['max', 'xhigh', 'high'];
+  if (/(?:^|\/)gpt-5\.[2-5](?:[-/:]|$)/i.test(name)) return ['xhigh', 'high'];
+  if (/(?:^|\/)gpt-5\.1(?:[-/:]|$)/i.test(name)) return ['high'];
+  if (/(?:^|\/)(?:gpt-5(?:[-/:]|$)|o[134](?:[-_.:/]|$))/i.test(name)) return ['high'];
+  if (/gemini[-_/]?(?:2\.5|3(?:[.\-_]|$))/i.test(name)) return ['high'];
+  if (/deepseek.*(?:r[12]|reasoner|v3\.[12]|v4)/i.test(name)) return ['max', 'high'];
+  if (/(?:qwen3|qwq)/i.test(name)) return ['enabled'];
+  if (/claude.*(?:3[.\-_]?7|4(?:[.\-_]|$))/i.test(name)) return ['enabled'];
+  if (/gpt-oss|glm-(?:4\.[5-9]|5)|kimi-k2|minimax-m[23]|doubao-seed-(?:1\.6|2)|step-(?:3|3\.[0-9])|sensenova-u1|mimo-v2/i.test(name)) {
+    return ['max', 'xhigh', 'high'];
+  }
+  return [];
+}
+
+function reasoningDialect(provider, model) {
+  const name = normalizeModelName(model);
+  if (isOpenRouterProvider(provider)) return 'openrouter';
+  if (/claude.*(?:3[.\-_]?7|4(?:[.\-_]|$))/i.test(name)) return 'anthropic';
+  if (/(?:qwen3|qwq)/i.test(name)) return 'qwen';
+  if (/deepseek.*(?:r[12]|reasoner|v3\.[12]|v4)/i.test(name)) return 'deepseek';
+  return 'openai';
+}
+
+function reasoningProfilesFor(provider, model, options = {}) {
+  const efforts = reasoningEffortsForModel(model);
+  if (efforts.length === 0) return { recognized: false, profiles: [], decision: null, reprobe: false, cacheDecision: false };
+  if (options.reasoning === false) {
+    return { recognized: true, profiles: [], decision: null, reprobe: false, cacheDecision: false };
+  }
+
+  const dialect = reasoningDialect(provider, model);
+  const profileEfforts = dialect === 'openrouter' && efforts.includes('enabled')
+    ? ['max', 'xhigh', 'high']
+    : efforts;
+  let profiles;
+  if (dialect === 'deepseek') {
+    profiles = profileEfforts.flatMap(effort => [
+      { id: `deepseek:${effort}`, dialect: 'deepseek', effort },
+      { id: `openai:${effort}`, dialect: 'openai', effort },
+    ]);
+    profiles.push({ id: 'deepseek-thinking:enabled', dialect: 'deepseek-thinking', effort: '' });
+  } else if (dialect === 'qwen') {
+    profiles = [
+      { id: 'qwen:enabled', dialect: 'qwen', effort: '' },
+      { id: 'openai:max', dialect: 'openai', effort: 'max' },
+      { id: 'openai:xhigh', dialect: 'openai', effort: 'xhigh' },
+      { id: 'openai:high', dialect: 'openai', effort: 'high' },
+    ];
+  } else if (dialect === 'anthropic') {
+    profiles = [
+      { id: 'anthropic:enabled', dialect: 'anthropic', effort: '' },
+      { id: 'openai:high', dialect: 'openai', effort: 'high' },
+    ];
+  } else {
+    profiles = profileEfforts.map(effort => ({ id: `${dialect}:${effort}`, dialect, effort }));
+  }
+  const results = provider.reasoning_check_results && typeof provider.reasoning_check_results === 'object'
+    ? provider.reasoning_check_results
+    : {};
+  const storedDecision = results[model] && typeof results[model] === 'object' ? results[model] : null;
+  let decision = storedDecision;
+  let reprobe = false;
+  if (decision && decision.version !== REASONING_DECISION_VERSION) {
+    decision = null;
+    reprobe = true;
+  }
+  if (decision && (decision.supported === false || decision.profile !== profiles[0]?.id || decision.budget_mode === 'requested')) {
+    const checkedAt = Date.parse(String(decision.checked_at || '').replace(' ', 'T'));
+    if (!Number.isFinite(checkedAt) || Date.now() - checkedAt > REASONING_DECISION_TTL_MS) {
+      decision = null;
+      reprobe = true;
+    }
+  }
+
+  if (decision?.supported === false) return { recognized: true, profiles: [], decision, reprobe, cacheDecision: true };
+  if (decision?.profile) {
+    const cachedIndex = profiles.findIndex(profile => profile.id === decision.profile);
+    if (cachedIndex >= 0) return { recognized: true, profiles: profiles.slice(cachedIndex), decision, reprobe, cacheDecision: true };
+  }
+  return { recognized: true, profiles, decision, reprobe, cacheDecision: true };
+}
+
+function rememberReasoningDecision(provider, model, profile, requestConfig = {}, options = {}) {
+  let storedProvider = null;
+  if (provider.id) {
+    try { storedProvider = getAIProviders().find(item => item.id === provider.id) || null; } catch {}
+  }
+  const storedResults = storedProvider?.reasoning_check_results;
+  const current = storedResults && typeof storedResults === 'object'
+    ? storedResults
+    : provider.reasoning_check_results && typeof provider.reasoning_check_results === 'object'
+      ? provider.reasoning_check_results
+    : {};
+  const previous = current[model] && typeof current[model] === 'object' ? current[model] : null;
+  const capability = {
+    version: REASONING_DECISION_VERSION,
+    supported: !!profile,
+    profile: profile?.id || 'none',
+    token_field: requestConfig.tokenField || 'max_tokens',
+    budget_mode: profile ? requestConfig.budgetMode || 'expanded' : 'requested',
+    omit_temperature: requestConfig.omitTemperature === true,
+  };
+  const unchanged = previous
+    && previous.version === capability.version
+    && previous.supported === capability.supported
+    && previous.profile === capability.profile
+    && previous.token_field === capability.token_field
+    && previous.budget_mode === capability.budget_mode
+    && previous.omit_temperature === capability.omit_temperature;
+  if (unchanged && !options.forceRefresh) {
+    provider.reasoning_check_results = current;
+    return;
+  }
+  const next = {
+    ...current,
+    [model]: {
+      ...capability,
+      checked_at: timestamp(),
+    },
+  };
+  provider.reasoning_check_results = next;
+  if (provider.id) {
+    try { updateAIProvider(provider.id, { reasoning_check_results: next, reasoning_checked_at: timestamp() }); } catch {}
+  }
+}
+
+function reasoningCompletionTokens(options = {}) {
+  const requested = Math.max(1, Number(options.maxTokens ?? 4096) || 4096);
+  const explicit = Number(options.reasoningBudgetTokens || 0);
+  if (Number.isFinite(explicit) && explicit > 0) return Math.max(requested, Math.floor(explicit));
+  return Math.min(REASONING_MAX_COMPLETION_TOKENS, Math.max(REASONING_MIN_COMPLETION_TOKENS, requested * 4));
+}
+
+function preferredReasoningTokenFields(provider = {}) {
+  return /api\.openai\.com/i.test(String(provider.base_url || ''))
+    ? ['max_completion_tokens', 'max_tokens']
+    : ['max_tokens', 'max_completion_tokens'];
+}
+
+function applyReasoningProfile(body, profile) {
+  if (!profile) return;
+  if (profile.dialect === 'openrouter') {
+    body.reasoning = { effort: profile.effort };
+    return;
+  }
+  if (profile.dialect === 'qwen') {
+    body.enable_thinking = true;
+    return;
+  }
+  if (profile.dialect === 'deepseek-thinking') {
+    body.thinking = { type: 'enabled' };
+    return;
+  }
+  if (profile.dialect === 'anthropic') return;
+  if (profile.dialect === 'deepseek') body.thinking = { type: 'enabled' };
+  if (profile.effort) body.reasoning_effort = profile.effort;
+}
+
+function buildChatCompletionBody(provider, model, messages, options = {}, profile = null, requestConfig = {}) {
+  const requestedTokens = Math.max(1, Number(options.maxTokens ?? 4096) || 4096);
+  const body = { model, messages };
+  if (profile) {
+    applyReasoningProfile(body, profile);
+    const tokenField = requestConfig.tokenField || preferredReasoningTokenFields(provider)[0];
+    let completionTokens = requestConfig.budgetMode === 'requested'
+      ? Math.max(requestedTokens, Number(options.reasoningBudgetTokens || 0) || 0)
+      : reasoningCompletionTokens(options);
+    if (profile.dialect === 'anthropic') completionTokens = Math.max(2048, completionTokens);
+    body[tokenField] = completionTokens;
+    if (profile.dialect === 'anthropic') {
+      body.thinking = {
+        type: 'enabled',
+        budget_tokens: Math.max(1024, Math.min(completionTokens - 1, Math.floor(completionTokens * 0.75))),
+      };
+    }
+  } else {
+    if (!requestConfig.omitTemperature) body.temperature = options.temperature ?? 0.7;
+    body[requestConfig.tokenField || 'max_tokens'] = requestedTokens;
+  }
+  if (options.jsonMode) body.response_format = { type: 'json_object' };
+  if (options.useTools) body.tools = getToolDefinitions();
+  return body;
+}
+
+function reasoningCompatibilityScope(status, errorText) {
+  if (status !== 400 && status !== 422) return null;
+  const text = String(errorText || '');
+  if (!/(reasoning(?:[_ .-]?effort)?|thinking|enable[_-]?thinking)/i.test(text)) return null;
+  if (/(unknown|unrecognized|unexpected|extra fields?|extra_forbidden|unsupported_parameter)/i.test(text)) return 'dialect';
+  if (/(unsupported|not support|not allowed|not permitted)/i.test(text) && !/(value|one of|allowed values?|supported values?)/i.test(text)) return 'dialect';
+  if (/(invalid|must be one of|should be|literal_error|invalidparameter|invalid_value|unsupported value|supported values?)/i.test(text)) return 'profile';
+  return null;
+}
+
+function isReasoningTokenParameterError(status, errorText) {
+  if (status !== 400 && status !== 413 && status !== 422) return false;
+  const text = String(errorText || '');
+  const mentionsTokenField = /(max_completion_tokens|max_tokens|budget_tokens|thinking_budget|thinking budget)/i.test(text);
+  const mentionsTokenLimit = /(maximum context length|output token limit|too many (?:output )?tokens|requested \d+ tokens|completion tokens?.*(?:limit|maximum))/i.test(text);
+  return (mentionsTokenField || mentionsTokenLimit)
+    && /(unknown|unsupported|invalid|not support|too (?:large|high|many)|maximum|must be (?:less|below)|at most|not allowed|exceed|limit)/i.test(text);
+}
+
+function reasoningRequestConfigs(provider, profile, decision = null, recognized = false) {
+  if (!profile) {
+    if (!recognized) return [{ tokenField: 'max_tokens', budgetMode: 'requested', omitTemperature: false }];
+    const fields = preferredReasoningTokenFields(provider);
+    const configs = [];
+    if (decision?.supported === false && decision.token_field) {
+      configs.push({
+        tokenField: decision.token_field,
+        budgetMode: 'requested',
+        omitTemperature: decision.omit_temperature !== false,
+      });
+    }
+    configs.push(
+      { tokenField: fields[0], budgetMode: 'requested', omitTemperature: true },
+      { tokenField: fields[1], budgetMode: 'requested', omitTemperature: true },
+      { tokenField: 'max_tokens', budgetMode: 'requested', omitTemperature: false },
+    );
+    const seen = new Set();
+    return configs.filter(config => {
+      const key = `${config.tokenField}:${config.omitTemperature}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  }
+  const fields = preferredReasoningTokenFields(provider);
+  const configs = [];
+  if (decision?.profile === profile.id && decision.token_field) {
+    configs.push({
+      tokenField: decision.token_field,
+      budgetMode: decision.budget_mode || 'expanded',
+    });
+  }
+  configs.push(
+    { tokenField: fields[0], budgetMode: 'expanded' },
+    { tokenField: fields[0], budgetMode: 'requested' },
+    { tokenField: fields[1], budgetMode: 'requested' },
+  );
+  const seen = new Set();
+  return configs.filter(config => {
+    const key = `${config.tokenField}:${config.budgetMode}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+async function requestChatCompletion(provider, credential, messages, options = {}) {
+  const fetchImpl = options.fetchImpl || fetch;
+  const { apiKey, model } = credential;
+  const url = `${provider.base_url.replace(/\/+$/, '')}/chat/completions`;
+  const plan = reasoningProfilesFor(provider, model, options);
+  const candidates = [...plan.profiles, null];
+  const unsupportedDialects = new Set();
+  let lastCompatibilityFailure = null;
+
+  for (const profile of candidates) {
+    if (profile && unsupportedDialects.has(profile.dialect)) continue;
+    const configs = reasoningRequestConfigs(provider, profile, plan.decision, plan.recognized);
+    for (const requestConfig of configs) {
+      const body = buildChatCompletionBody(provider, model, messages, options, profile, requestConfig);
+      const response = await fetchImpl(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiKey}` },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(options.timeoutMs ?? DEFAULT_AI_TIMEOUT_MS),
+      });
+
+      if (response.ok) {
+        if (plan.cacheDecision) rememberReasoningDecision(provider, model, profile, requestConfig, { forceRefresh: plan.reprobe });
+        return { response, body, profile, requestConfig, url };
+      }
+
+      const errorText = await response.text();
+      const failure = { response, errorText, body, profile, requestConfig, url };
+      if (profile && isReasoningTokenParameterError(response.status, errorText)) {
+        lastCompatibilityFailure = failure;
+        continue;
+      }
+      const compatibilityScope = profile ? reasoningCompatibilityScope(response.status, errorText) : null;
+      if (profile && compatibilityScope) {
+        lastCompatibilityFailure = failure;
+        if (compatibilityScope === 'dialect') unsupportedDialects.add(profile.dialect);
+        break;
+      }
+      if (profile && (response.status === 400 || response.status === 422) && /image|image_url|response_format|messages?|content|tools?/i.test(errorText)) {
+        if (plan.cacheDecision) rememberReasoningDecision(provider, model, profile, requestConfig, { forceRefresh: plan.reprobe });
+      }
+      if (!profile && plan.recognized && isReasoningTokenParameterError(response.status, errorText)) {
+        lastCompatibilityFailure = failure;
+        continue;
+      }
+      return failure;
+    }
+  }
+
+  return lastCompatibilityFailure;
+}
+
 function buildVisionProbeMessages() {
   return [
     {
@@ -135,7 +457,7 @@ function buildVisionProbeMessages() {
         {
           type: 'image_url',
           image_url: {
-            url: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADUlEQVR42mP8z8BQDwAFgwJ/lw9pKAAAAABJRU5ErkJggg==',
+            url: VISION_PROBE_DATA_URL,
           },
         },
       ],
@@ -160,8 +482,29 @@ function isVisionProbeSuccess(content) {
   return /red|#f00|ff0000|红/.test(lower);
 }
 
+function classifyVisionProbeFailure(status, errorText) {
+  const text = String(errorText || '');
+  if (/(model .*not support image|does not support image|image input .*not support|unsupported.*image|不支持.*(?:图片|图像)|(?:图片|图像).*不支持)/i.test(text)) {
+    return { errorType: 'unsupported', terminal: true };
+  }
+  if (/(image data .*not .*valid|invalid image|image dimensions .*too small|minimum allowed dimension|width\s*=\s*1.*height\s*=\s*1)/i.test(text)) {
+    return { errorType: 'invalid_probe', terminal: true };
+  }
+  if (/(model .*not found|unknown model|invalid model|model_not_found|模型不存在)/i.test(text)) {
+    return { errorType: 'unsupported_model', terminal: true };
+  }
+  if (status === 404) return { errorType: 'request_rejected', terminal: true };
+  if ((status === 400 || status === 422) && /(image_url|image input|image data|content.*type|messages?.*(?:invalid|required))/i.test(text)) {
+    return { errorType: 'request_rejected', terminal: true };
+  }
+  if (status === 400 || status === 422) return { errorType: 'request_rejected', terminal: false };
+  if (status === 401 || status === 403) return { errorType: 'auth', terminal: false };
+  if (status === 429) return { errorType: 'rate_limit', terminal: false };
+  if (status >= 500) return { errorType: 'server', terminal: false };
+  return { errorType: 'transient', terminal: false };
+}
+
 async function testProviderVisionCapabilities(provider, options = {}) {
-  const fetchImpl = options.fetchImpl || fetch;
   const timeoutMs = options.timeoutMs ?? DEFAULT_AI_TIMEOUT_MS;
   const keys = parseAIProviderKeys(provider.api_key);
   const models = parseAIProviderModels(provider.model);
@@ -175,23 +518,35 @@ async function testProviderVisionCapabilities(provider, options = {}) {
 
   for (const model of models) {
     let lastError = null;
+    let lastErrorType = 'transient';
     try {
       for (const apiKey of keys) {
-        const response = await fetchImpl(`${provider.base_url.replace(/\/+$/, '')}/chat/completions`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiKey}` },
-          body: JSON.stringify({
-            model,
-            messages: buildVisionProbeMessages(),
-            temperature: 0,
-            max_tokens: 80,
-          }),
-          signal: AbortSignal.timeout(timeoutMs),
+        const request = await requestChatCompletion(provider, { apiKey, model }, buildVisionProbeMessages(), {
+          ...options,
+          temperature: 0,
+          maxTokens: 80,
+          reasoningBudgetTokens: 2048,
+          timeoutMs,
         });
+        const response = request.response;
 
         if (!response.ok) {
-          const errorText = await response.text();
+          const errorText = request.errorText || '';
           lastError = `HTTP ${response.status}: ${errorText.slice(0, 160)}`;
+          const failure = classifyVisionProbeFailure(response.status, errorText);
+          lastErrorType = failure.errorType;
+          if (failure.terminal) {
+            results[model] = {
+              supported: false,
+              checked_at: checkedAt,
+              probe_version: VISION_PROBE_VERSION,
+              error_type: failure.errorType,
+              terminal: true,
+              error: lastError.slice(0, 180),
+            };
+            lastError = null;
+            break;
+          }
           continue;
         }
 
@@ -201,6 +556,9 @@ async function testProviderVisionCapabilities(provider, options = {}) {
         results[model] = {
           supported,
           checked_at: checkedAt,
+          probe_version: VISION_PROBE_VERSION,
+          error_type: null,
+          terminal: false,
           response: String(content || '').slice(0, 160),
         };
         if (supported) visionModels.push(model);
@@ -209,10 +567,24 @@ async function testProviderVisionCapabilities(provider, options = {}) {
       }
 
       if (!results[model]) {
-        results[model] = { supported: false, checked_at: checkedAt, error: String(lastError || 'vision_probe_failed').slice(0, 180) };
+        results[model] = {
+          supported: false,
+          checked_at: checkedAt,
+          probe_version: VISION_PROBE_VERSION,
+          error_type: lastErrorType,
+          terminal: false,
+          error: String(lastError || 'vision_probe_failed').slice(0, 180),
+        };
       }
     } catch (err) {
-      results[model] = { supported: false, checked_at: checkedAt, error: String(err?.message || err || '').slice(0, 180) };
+      results[model] = {
+        supported: false,
+        checked_at: checkedAt,
+        probe_version: VISION_PROBE_VERSION,
+        error_type: 'transient',
+        terminal: false,
+        error: String(err?.message || err || '').slice(0, 180),
+      };
     }
   }
 
@@ -252,25 +624,72 @@ function visionCapableProviderCandidates(providers = []) {
     .filter(Boolean);
 }
 
-function needsVisionCapabilityRefresh(provider, options = {}) {
-  if (options.forceVisionCheck) return true;
+function visionModelsNeedingRefresh(provider, options = {}) {
   const models = parseAIProviderModels(provider.model);
-  if (models.length === 0) return false;
+  if (models.length === 0) return [];
+  if (options.forceVisionCheck) return models;
   const results = provider.vision_check_results && typeof provider.vision_check_results === 'object'
     ? provider.vision_check_results
     : {};
-  if (models.some(model => !results[model])) return true;
+  const stableTtlMs = options.visionCapabilityTtlMs ?? DEFAULT_VISION_CAPABILITY_TTL_MS;
+  const retryTtlMs = options.visionCapabilityRetryTtlMs ?? VISION_CAPABILITY_RETRY_TTL_MS;
 
-  const checkedAt = Date.parse(String(provider.vision_checked_at || '').replace(' ', 'T'));
-  if (!Number.isFinite(checkedAt)) return true;
-  const ttlMs = options.visionCapabilityTtlMs ?? DEFAULT_VISION_CAPABILITY_TTL_MS;
-  return Date.now() - checkedAt > ttlMs;
+  return models.filter(model => {
+    const result = results[model];
+    if (!result || result.probe_version !== VISION_PROBE_VERSION) return true;
+    const retryingKnownGood = !!result.last_probe_error_type;
+    const checkedAt = Date.parse(String(
+      retryingKnownGood ? result.last_probe_at : result.checked_at || provider.vision_checked_at || '',
+    ).replace(' ', 'T'));
+    if (!Number.isFinite(checkedAt)) return true;
+    const stable = !retryingKnownGood
+      && (result.supported === true || VISION_STABLE_ERROR_TYPES.has(result.error_type) || !result.error_type);
+    return Date.now() - checkedAt > (stable ? stableTtlMs : retryTtlMs);
+  });
+}
+
+function mergeVisionCapability(provider, capability, checkedModels) {
+  const currentModels = parseAIProviderModels(provider.model);
+  const currentSet = new Set(currentModels);
+  const existing = provider.vision_check_results && typeof provider.vision_check_results === 'object'
+    ? provider.vision_check_results
+    : {};
+  const merged = { ...existing };
+
+  for (const model of checkedModels) {
+    const next = capability.results?.[model];
+    if (!next) continue;
+    const previous = existing[model];
+    if (previous?.supported === true && next.supported !== true && next.error_type && next.terminal !== true) {
+      merged[model] = {
+        ...previous,
+        last_probe_at: next.checked_at,
+        last_probe_error_type: next.error_type,
+        last_probe_error: next.error || '',
+      };
+    } else {
+      merged[model] = next;
+    }
+  }
+
+  for (const model of Object.keys(merged)) {
+    if (!currentSet.has(model)) delete merged[model];
+  }
+
+  return {
+    checkedAt: capability.checkedAt,
+    results: merged,
+    visionModels: currentModels.filter(model => merged[model]?.supported === true),
+  };
 }
 
 async function ensureVisionProviderCapabilities(providers = [], options = {}) {
   for (const provider of providers) {
-    if (!provider.enabled || !needsVisionCapabilityRefresh(provider, options)) continue;
-    const capability = await testProviderVisionCapabilities(provider, options);
+    if (!provider.enabled) continue;
+    const modelsToCheck = visionModelsNeedingRefresh(provider, options);
+    if (modelsToCheck.length === 0) continue;
+    const partial = await testProviderVisionCapabilities({ ...provider, model: modelsToCheck.join(',') }, options);
+    const capability = mergeVisionCapability(provider, partial, modelsToCheck);
     markProviderVisionCapabilities(provider, capability);
     provider.vision_models = capability.visionModels.join(',');
     provider.vision_check_results = capability.results;
@@ -381,13 +800,12 @@ function startRecovery() {
       // 用最轻量的请求探测 provider 是否恢复
       const provider = providers[0];
       const { apiKey, model } = chooseProviderCredential(provider, { first: true });
-      const url = `${provider.base_url.replace(/\/+$/, '')}/chat/completions`;
-      const response = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiKey}` },
-        body: JSON.stringify({ model, messages: [{ role: 'user', content: 'hi' }], max_tokens: 5 }),
-        signal: AbortSignal.timeout(10000),
+      const request = await requestChatCompletion(provider, { apiKey, model }, [{ role: 'user', content: 'hi' }], {
+        maxTokens: 5,
+        reasoning: false,
+        timeoutMs: 10000,
       });
+      const response = request.response;
 
       if (response.ok) {
         // 恢复了！
@@ -524,26 +942,12 @@ async function callProvider(provider, messages, options = {}) {
   const { apiKey, model } = chooseProviderCredential(provider, options);
   notifyProviderSelected(provider, model, options);
 
-  const url = `${provider.base_url.replace(/\/+$/, '')}/chat/completions`;
-  const body = {
-    model,
-    messages,
-    temperature: options.temperature ?? 0.7,
-    max_tokens: options.maxTokens ?? 4096,
-  };
-  if (options.jsonMode) body.response_format = { type: 'json_object' };
-  if (options.useTools) body.tools = getToolDefinitions();
-
   try {
-    const response = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiKey}` },
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(options.timeoutMs ?? DEFAULT_AI_TIMEOUT_MS),
-    });
+    const request = await requestChatCompletion(provider, { apiKey, model }, messages, options);
+    const response = request.response;
 
     if (!response.ok) {
-      const errorText = await response.text();
+      const errorText = request.errorText || '';
       let errorMsg;
       try { errorMsg = JSON.parse(errorText).error?.message || errorText; } catch { errorMsg = errorText; }
       throw attachAIErrorMeta(new Error(`API 错误 (${response.status}): ${errorMsg}`), provider, model);
@@ -734,16 +1138,20 @@ function parseJSON(text) {
 async function testConnection(provider) {
   try {
     const { apiKey, model } = chooseProviderCredential(provider, { first: true });
-    const url = `${provider.base_url.replace(/\/+$/, '')}/chat/completions`;
-    const response = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiKey}` },
-      body: JSON.stringify({ model, messages: [{ role: 'user', content: '回复"连接成功"' }], max_tokens: 50 }),
+    const request = await requestChatCompletion(provider, { apiKey, model }, [{ role: 'user', content: '回复"连接成功"' }], {
+      maxTokens: 50,
+      reasoningBudgetTokens: 2048,
     });
-    if (!response.ok) { const t = await response.text(); return { success: false, error: `HTTP ${response.status}: ${t.slice(0, 200)}` }; }
+    const response = request.response;
+    if (!response.ok) return { success: false, error: `HTTP ${response.status}: ${String(request.errorText || '').slice(0, 200)}` };
     const data = await response.json();
-    const vision = await testProviderVisionCapabilities(provider);
-    markProviderVisionCapabilities(provider, vision);
+    const visionTarget = provider.enabled ? provider : { ...provider, enabled: true };
+    await ensureVisionProviderCapabilities([visionTarget], { forceVisionCheck: true });
+    const vision = {
+      checkedAt: visionTarget.vision_checked_at || null,
+      visionModels: parseAIProviderModels(visionTarget.vision_models),
+      results: visionTarget.vision_check_results || {},
+    };
     const visionMessage = vision.visionModels.length > 0
       ? `；视觉审核模型 ${vision.visionModels.length}/${parseAIProviderModels(provider.model).length} 个可用：${vision.visionModels.join(', ')}`
       : `；未检测到可用于图片审核的多模态模型`;
@@ -751,4 +1159,4 @@ async function testConnection(provider) {
   } catch (err) { return { success: false, error: err.message }; }
 }
 
-module.exports = { callAI, callProvider, callAIWithTools, callAIForJSON, parseJSON, testConnection, getOutageStatus, setRecoveryCallback, DEFAULT_AI_TIMEOUT_MS, DEFAULT_VISION_CAPABILITY_TTL_MS, rankAIProviders, routeReviewProviders, classifyProviderError, chooseProviderCredential, parseAIProviderKeys, parseAIProviderModels, testProviderVisionCapabilities, visionCapableProviderCandidates, ensureVisionProviderCapabilities, shouldFallbackFromMoAParseError, applyMoAFallbackMarker, markProviderFailure, markProviderSuccess };
+module.exports = { callAI, callProvider, callAIWithTools, callAIForJSON, parseJSON, testConnection, getOutageStatus, setRecoveryCallback, DEFAULT_AI_TIMEOUT_MS, DEFAULT_VISION_CAPABILITY_TTL_MS, VISION_PROBE_VERSION, rankAIProviders, routeReviewProviders, classifyProviderError, chooseProviderCredential, parseAIProviderKeys, parseAIProviderModels, testProviderVisionCapabilities, visionCapableProviderCandidates, ensureVisionProviderCapabilities, shouldFallbackFromMoAParseError, applyMoAFallbackMarker, markProviderFailure, markProviderSuccess, buildChatCompletionBody };
