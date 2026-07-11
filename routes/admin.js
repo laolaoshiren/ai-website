@@ -634,6 +634,8 @@ router.post('/providers/:id/edit', requireCsrf, (req, res) => {
     vision_models: '',
     vision_check_results: {},
     vision_checked_at: null,
+    reasoning_check_results: {},
+    reasoning_checked_at: null,
     last_error: null,
     last_error_type: null,
     cooldown_until: null,
@@ -674,7 +676,6 @@ router.post('/image-providers/add', requireCsrf, (req, res) => {
   const { name, base_url, api_key, model } = req.body;
   if (!name || !base_url || !api_key || !model) return res.redirect('/admin/providers?error=' + encodeURIComponent('请填写完整的生图提供商信息'));
   db.addImageProvider({ name, base_url, api_key: normalizeImageProviderKeyInput(api_key), model: model.trim() });
-  queueVisionCapabilityRefresh();
   refreshConfig();
   res.redirect('/admin/providers?success=' + encodeURIComponent(`生图提供商 "${name}" 已添加`));
 });
@@ -694,7 +695,6 @@ router.post('/image-providers/:id/edit', requireCsrf, (req, res) => {
     cooldown_until_ts: null,
     cooldown_reason: null,
   });
-  queueVisionCapabilityRefresh();
   refreshConfig();
   res.redirect('/admin/providers?success=' + encodeURIComponent(`生图提供商 "${name}" 已更新`));
 });
@@ -705,7 +705,6 @@ router.post('/image-providers/:id/toggle', requireCsrf, (req, res) => {
   if (provider) {
     const enabled = !provider.enabled;
     db.updateImageProvider(id, { enabled, disabled_reason: provider.enabled ? 'manual' : null });
-    if (enabled) queueVisionCapabilityRefresh();
   }
   res.redirect('/admin/providers');
 });

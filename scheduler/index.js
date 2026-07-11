@@ -113,7 +113,7 @@ async function executeTask(taskType) {
       case 'vision_model_scan': {
         const { ensureVisionProviderCapabilities, visionCapableProviderCandidates, parseAIProviderModels } = require('../ai/client');
         const activeProviders = getAIProviders().filter(p => p.enabled);
-        await ensureVisionProviderCapabilities(activeProviders, { forceVisionCheck: true });
+        await ensureVisionProviderCapabilities(activeProviders);
         const totalModels = activeProviders.reduce((sum, provider) => sum + parseAIProviderModels(provider.model).length, 0);
         const visionModels = visionCapableProviderCandidates(activeProviders)
           .reduce((sum, provider) => sum + parseAIProviderModels(provider.model).length, 0);

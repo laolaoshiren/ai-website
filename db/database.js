@@ -423,6 +423,8 @@ function addAIProvider(provider) {
       vision_models: provider.vision_models || '',
       vision_check_results: provider.vision_check_results || {},
       vision_checked_at: provider.vision_checked_at || null,
+      reasoning_check_results: provider.reasoning_check_results || {},
+      reasoning_checked_at: provider.reasoning_checked_at || null,
       disabled_reason: null,
       last_error: null,
       last_error_type: null,
