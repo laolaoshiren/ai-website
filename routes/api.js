@@ -71,7 +71,16 @@ router.post('/analytics', rateLimit, (req, res) => {
 // 健康检查
 router.get('/health', (req, res) => {
   const stats = getStats();
-  res.json({ status: 'ok', timestamp: new Date().toISOString(), stats });
+  const { isAIAgentEnabled, isAIAgentAutomationEnabled } = require('../ai/agent-control');
+  res.json({
+    status: 'ok',
+    timestamp: new Date().toISOString(),
+    stats,
+    agent: {
+      enabled: isAIAgentEnabled(),
+      autoLoopEnabled: isAIAgentAutomationEnabled(),
+    },
+  });
 });
 
 module.exports = router;

@@ -8,6 +8,7 @@
  */
 const https = require('https');
 const http = require('http');
+const { assertAIAgentEnabled, createAIAgentRequestSignal, getAIAgentRuntimeEpoch } = require('./agent-control');
 
 // ==================== 基础工具 ====================
 
@@ -28,6 +29,7 @@ function resolveRedirectUrl(currentUrl, location) {
 }
 
 function fetchUrl(url, timeout = 10000) {
+  assertAIAgentEnabled();
   return new Promise((resolve, reject) => {
     const mod = url.startsWith('https') ? https : http;
     const req = mod.get(url, {
@@ -35,7 +37,8 @@ function fetchUrl(url, timeout = 10000) {
         'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
         'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
         'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8',
-      }
+      },
+      signal: createAIAgentRequestSignal(timeout),
     }, (res) => {
       if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
         fetchUrl(resolveRedirectUrl(url, res.headers.location), timeout).then(resolve).catch(reject);
@@ -52,6 +55,7 @@ function fetchUrl(url, timeout = 10000) {
 }
 
 function requestJSON(method, url, data = null, timeout = 15000, extraHeaders = {}) {
+  assertAIAgentEnabled();
   return new Promise((resolve, reject) => {
     const body = data == null ? '' : JSON.stringify(data);
     const parsed = new URL(url);
@@ -60,6 +64,7 @@ function requestJSON(method, url, data = null, timeout = 15000, extraHeaders = {
       port: parsed.port || (parsed.protocol === 'https:' ? 443 : 80),
       path: `${parsed.pathname}${parsed.search}`,
       method,
+      signal: createAIAgentRequestSignal(timeout),
       headers: {
         Accept: 'application/json',
         ...extraHeaders,
@@ -127,6 +132,8 @@ function getSiteTheme() {
 }
 
 async function collectSearchResults(engines, maxResults = 5) {
+  const operationEpoch = getAIAgentRuntimeEpoch();
+  assertAIAgentEnabled({ epoch: operationEpoch });
   const seen = new Set();
   const collected = [];
 
@@ -134,7 +141,9 @@ async function collectSearchResults(engines, maxResults = 5) {
     let results = [];
     try {
       results = await engine();
+      assertAIAgentEnabled({ epoch: operationEpoch });
     } catch (err) {
+      assertAIAgentEnabled({ epoch: operationEpoch });
       console.error('搜索引擎兜底失败:', err.message);
       continue;
     }
@@ -410,6 +419,8 @@ async function searchTavily(query, maxResults = 5, options = {}) {
 }
 
 async function testTavilyKeys(keysInput, options = {}) {
+  const operationEpoch = getAIAgentRuntimeEpoch();
+  assertAIAgentEnabled({ epoch: operationEpoch });
   const keys = parseTavilyKeys(keysInput);
   const post = options.postJSON || postJSON;
   const get = options.getJSON || getJSON;
@@ -417,12 +428,14 @@ async function testTavilyKeys(keysInput, options = {}) {
   const timeoutMs = options.timeoutMs || 15000;
   const results = [];
   for (const key of keys) {
+    assertAIAgentEnabled({ epoch: operationEpoch });
     let quota = null;
     let quotaText = '';
     try {
       const usage = await get('https://api.tavily.com/usage', {
         headers: { Authorization: `Bearer ${key}` },
       }, timeoutMs);
+      assertAIAgentEnabled({ epoch: operationEpoch });
       quota = buildTavilyQuota(usage);
       quotaText = formatTavilyQuotaText(quota);
       const response = await post('https://api.tavily.com/search', {
@@ -432,6 +445,7 @@ async function testTavilyKeys(keysInput, options = {}) {
         search_depth: 'basic',
         include_answer: false,
       }, timeoutMs);
+      assertAIAgentEnabled({ epoch: operationEpoch });
       const ok = Array.isArray(response.results);
       results.push({
         key,
@@ -442,6 +456,7 @@ async function testTavilyKeys(keysInput, options = {}) {
         quotaText: quotaText || '官方未返回额度信息',
       });
     } catch (err) {
+      assertAIAgentEnabled({ epoch: operationEpoch });
       results.push({
         key,
         ok: false,
@@ -530,23 +545,30 @@ function saveManagedFeeds(feeds) {
  * @param {string} reason - 添加原因（如："该源覆盖美食领域"）
  */
 async function discoverFeed(url, reason) {
+  const operationEpoch = getAIAgentRuntimeEpoch();
+  assertAIAgentEnabled({ epoch: operationEpoch });
   const feeds = getManagedFeeds();
   if (feeds.find(f => f.url === url)) return; // 已存在
   // 验证是否可用
   try {
     const xml = await fetchUrl(url, 8000);
+    assertAIAgentEnabled({ epoch: operationEpoch });
     const items = parseRSS(xml);
     if (items.length === 0) return;
     feeds.push({ url, reason, added_at: new Date().toISOString(), items_found: items.length });
     saveManagedFeeds(feeds);
     console.log(`  📡 发现新 RSS 源: ${url} (${reason})`);
-  } catch {}
+  } catch (err) {
+    assertAIAgentEnabled({ epoch: operationEpoch });
+  }
 }
 
 /**
  * 从 AI 管理的 RSS 源搜索
  */
 async function searchRSS(query, maxResults = 5) {
+  const operationEpoch = getAIAgentRuntimeEpoch();
+  assertAIAgentEnabled({ epoch: operationEpoch });
   const feeds = getManagedFeeds();
   if (feeds.length === 0) return [];
 
@@ -554,8 +576,11 @@ async function searchRSS(query, maxResults = 5) {
   for (const feed of feeds) {
     try {
       const items = await fetchRSS(feed.url);
+      assertAIAgentEnabled({ epoch: operationEpoch });
       allItems.push(...items);
-    } catch {}
+    } catch (err) {
+      assertAIAgentEnabled({ epoch: operationEpoch });
+    }
   }
 
   if (allItems.length === 0) return [];
@@ -593,6 +618,8 @@ async function fetchRSS(feedUrl) {
  * 所有层都独立运行，任何一层失败不影响其他层
  */
 async function searchWeb(query, maxResults = 5) {
+  const operationEpoch = getAIAgentRuntimeEpoch();
+  assertAIAgentEnabled({ epoch: operationEpoch });
   const site = getSiteTheme();
   // 给搜索词加上网站主题上下文
   const themedQuery = site.theme ? `${query} ${site.theme}` : query;
@@ -616,6 +643,7 @@ async function searchWeb(query, maxResults = 5) {
     },
     () => searchRSS(query, maxResults),
   ], maxResults);
+  assertAIAgentEnabled({ epoch: operationEpoch });
 
   if (results.length > 0) {
     console.log(`  🔍 搜索结果: ${results.length} 条 (${[...new Set(results.map(r => r.source || 'unknown'))].join(', ')})`);
@@ -630,6 +658,8 @@ async function searchWeb(query, maxResults = 5) {
  * 获取最新热点新闻（用于规划 Agent）
  */
 async function getLatestNews(maxResults = 10) {
+  const operationEpoch = getAIAgentRuntimeEpoch();
+  assertAIAgentEnabled({ epoch: operationEpoch });
   const site = getSiteTheme();
   const hotQuery = site.theme ? `${site.theme} 最新` : '今日热点新闻';
   const tavilyQueries = site.theme
@@ -659,6 +689,7 @@ async function getLatestNews(maxResults = 10) {
     },
     () => searchRSS(site.theme || 'news', maxResults),
   ], maxResults);
+  assertAIAgentEnabled({ epoch: operationEpoch });
 
   if (results.length > 0) {
     console.log(`  🔍 最新资讯: ${results.length} 条 (${[...new Set(results.map(r => r.source || 'unknown'))].join(', ')})`);

@@ -4,6 +4,13 @@ const {
   articleUrl,
   evaluateArticleIndexability,
 } = require('./seo');
+const {
+  isAIAgentEnabled,
+  assertAIAgentEnabled,
+  isAIAgentDisabledError,
+  createAIAgentRequestSignal,
+  getAIAgentRuntimeEpoch,
+} = require('../ai/agent-control');
 
 const INDEXNOW_ENDPOINTS = [
   'https://api.indexnow.org/indexnow',
@@ -41,6 +48,8 @@ function maskSensitiveUrl(url = '') {
 }
 
 async function submitIndexNow(urls, config = {}, options = {}) {
+  const operationEpoch = options.epoch ?? getAIAgentRuntimeEpoch();
+  assertAIAgentEnabled({ epoch: operationEpoch });
   if (String(config.indexnow_enabled || '1') !== '1') return [];
   const urlList = normalizeUrlList(urls);
   if (urlList.length === 0) return [];
@@ -59,15 +68,19 @@ async function submitIndexNow(urls, config = {}, options = {}) {
   const results = [];
   for (const endpoint of endpoints) {
     try {
+      assertAIAgentEnabled({ epoch: operationEpoch });
       const response = await fetchImpl(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json; charset=utf-8' },
         body: JSON.stringify(body),
-        signal: AbortSignal.timeout(options.timeoutMs || 30000),
+        signal: createAIAgentRequestSignal(options.timeoutMs || 30000, { epoch: operationEpoch }),
       });
+      assertAIAgentEnabled({ epoch: operationEpoch });
       const text = await response.text().catch(() => '');
+      assertAIAgentEnabled({ epoch: operationEpoch });
       results.push({ engine: endpoint.includes('bing.com') ? 'bing-indexnow' : 'indexnow', ok: response.ok, status: response.status, message: text.slice(0, 200) });
     } catch (err) {
+      try { assertAIAgentEnabled({ epoch: operationEpoch }); } catch (controlErr) { throw controlErr; }
       results.push({ engine: endpoint.includes('bing.com') ? 'bing-indexnow' : 'indexnow', ok: false, status: 0, message: err.message });
     }
   }
@@ -75,6 +88,8 @@ async function submitIndexNow(urls, config = {}, options = {}) {
 }
 
 async function submitBaidu(urls, config = {}, options = {}) {
+  const operationEpoch = options.epoch ?? getAIAgentRuntimeEpoch();
+  assertAIAgentEnabled({ epoch: operationEpoch });
   if (String(config.baidu_push_enabled || '0') !== '1') return [];
   const endpoint = String(config.baidu_push_endpoint || '').trim();
   const urlList = normalizeUrlList(urls);
@@ -86,9 +101,11 @@ async function submitBaidu(urls, config = {}, options = {}) {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain' },
       body: urlList.join('\n'),
-      signal: AbortSignal.timeout(options.timeoutMs || 30000),
+      signal: createAIAgentRequestSignal(options.timeoutMs || 30000, { epoch: operationEpoch }),
     });
+    assertAIAgentEnabled({ epoch: operationEpoch });
     const text = await response.text().catch(() => '');
+    assertAIAgentEnabled({ epoch: operationEpoch });
     let parsed = null;
     try { parsed = JSON.parse(text); } catch {}
     return [{
@@ -99,11 +116,14 @@ async function submitBaidu(urls, config = {}, options = {}) {
       endpoint: maskSensitiveUrl(endpoint),
     }];
   } catch (err) {
+    try { assertAIAgentEnabled({ epoch: operationEpoch }); } catch (controlErr) { throw controlErr; }
     return [{ engine: 'baidu', ok: false, status: 0, message: err.message, endpoint: maskSensitiveUrl(endpoint) }];
   }
 }
 
 async function submitUrlsToSearchEngines(urls, options = {}) {
+  const operationEpoch = options.epoch ?? getAIAgentRuntimeEpoch();
+  assertAIAgentEnabled({ epoch: operationEpoch });
   const db = options.db || require('../db/database');
   const config = { ...(options.config || require('../config').getConfig()) };
   if (String(config.indexing_push_enabled || '1') !== '1') return { skipped: true, reason: 'disabled', results: [] };
@@ -114,9 +134,10 @@ async function submitUrlsToSearchEngines(urls, options = {}) {
   if (urlList.length === 0) return { skipped: true, reason: 'empty_urls', results: [] };
 
   const results = [
-    ...(await submitIndexNow(urlList, config, options)),
-    ...(await submitBaidu(urlList, config, options)),
+    ...(await submitIndexNow(urlList, config, { ...options, epoch: operationEpoch })),
+    ...(await submitBaidu(urlList, config, { ...options, epoch: operationEpoch })),
   ];
+  assertAIAgentEnabled({ epoch: operationEpoch });
   return {
     skipped: results.length === 0,
     reason: results.length === 0 ? 'no_engine_enabled' : null,
@@ -127,6 +148,8 @@ async function submitUrlsToSearchEngines(urls, options = {}) {
 }
 
 function queueArticleIndexSubmission(article, options = {}) {
+  if (!isAIAgentEnabled()) return false;
+  const operationEpoch = options.epoch ?? getAIAgentRuntimeEpoch();
   if (!article || article.status !== 'published') return;
   const db = options.db || require('../db/database');
   const config = options.config || require('../config').getConfig();
@@ -141,7 +164,9 @@ function queueArticleIndexSubmission(article, options = {}) {
   const url = articleUrl(config.site_url, article);
   setTimeout(async () => {
     try {
-      const result = await submitUrlsToSearchEngines([url], { db, config, ...options });
+      assertAIAgentEnabled({ epoch: operationEpoch });
+      const result = await submitUrlsToSearchEngines([url], { db, config, ...options, epoch: operationEpoch });
+      assertAIAgentEnabled({ epoch: operationEpoch });
       const ok = result.results?.filter(item => item.ok).map(item => item.engine).join(', ') || '';
       const failed = result.results?.filter(item => !item.ok).map(item => `${item.engine}:${item.status || item.message}`).join('; ') || '';
       const detail = result.skipped
@@ -149,9 +174,11 @@ function queueArticleIndexSubmission(article, options = {}) {
         : `提交: ${article.title}；成功: ${ok || '无'}${failed ? `；失败: ${failed}` : ''}`;
       db.logAgent('seo_expert', '搜索引擎推送', result.ok || result.skipped ? 'success' : 'failed', detail);
     } catch (err) {
+      if (isAIAgentDisabledError(err)) return;
       try { db.logAgent('seo_expert', '搜索引擎推送', 'failed', `${article.title}: ${err.message}`); } catch {}
     }
   }, Number(options.delayMs ?? 0));
+  return true;
 }
 
 module.exports = {

@@ -21,6 +21,17 @@ const selfUpdate = require('../utils/self-update');
 const { buildModelRankingRows, buildImageModelRankingRows, normalizeManualRankings } = require('../ai/model-intelligence');
 const { withAgentLogContext } = require('../ai/agent-log-context');
 const {
+  AI_AGENT_DISABLED_MESSAGE,
+  isAIAgentEnabled,
+  isAIAgentAutomationEnabled,
+  assertAIAgentEnabled,
+  isAIAgentDisabledError,
+  runAIAgentOperation,
+  getAIAgentRuntimeEpoch,
+  stopAIAgentRuntime,
+  resumeAIAgentRuntime,
+} = require('../ai/agent-control');
+const {
   ADMIN_SETUP_TOKEN_HASH_SETTING,
   ADMIN_SETUP_TOKEN_CREATED_AT_SETTING,
   verifyAdminSetupToken,
@@ -30,6 +41,7 @@ const {
 const SESSION_TTL = 24 * 60 * 60 * 1000; // 24 小时
 const loginAttempts = new Map(); // ip -> { count, lastAttempt }
 const LOGIN_LIMIT = 5;
+const AGENT_DISABLED_MESSAGE = AI_AGENT_DISABLED_MESSAGE || 'AI Agent 总开关已关闭，网站当前仅保留浏览功能';
 
 function normalizeSettingValue(value) {
   if (Array.isArray(value)) return value[value.length - 1] ?? '';
@@ -98,16 +110,84 @@ function getModelRankingSnapshot() {
   }
 }
 
+function isMasterSwitchCancellation(err) {
+  return err?.code === 'AI_AGENT_DISABLED'
+    || (typeof isAIAgentDisabledError === 'function' && isAIAgentDisabledError(err));
+}
+
+function syncAIAutomationRuntime() {
+  const scheduler = require('../scheduler');
+  if (typeof scheduler.syncAutomationRuntime === 'function') {
+    return scheduler.syncAutomationRuntime();
+  }
+
+  // 兼容尚未提供统一同步入口的旧调度器。
+  if (typeof scheduler.stopScheduler === 'function') scheduler.stopScheduler();
+  if (!isAIAgentAutomationEnabled()) return { active: false, reason: 'disabled' };
+
+  const config = getConfig();
+  const mode = config.work_mode === 'rage' ? 'rage' : 'smart';
+  const level = Math.max(1, Math.min(10, parseInt(config.rage_level, 10) || 3));
+  if (mode === 'rage' && typeof scheduler.startRageMode === 'function') {
+    return scheduler.startRageMode(level);
+  }
+  if (typeof scheduler.startScheduler === 'function') return scheduler.startScheduler();
+  return { active: false, reason: 'scheduler_unavailable' };
+}
+
+function getAutomationRuntimeStatus() {
+  try {
+    const scheduler = require('../scheduler');
+    if (typeof scheduler.getAutomationRuntimeStatus === 'function') {
+      return scheduler.getAutomationRuntimeStatus();
+    }
+  } catch {}
+  return {
+    active: false,
+    enabled: isAIAgentAutomationEnabled(),
+    mode: getConfig().work_mode === 'rage' ? 'rage' : 'smart',
+  };
+}
+
+function rejectDisabledAIAgentJSON(res) {
+  try {
+    assertAIAgentEnabled();
+    return false;
+  } catch (err) {
+    if (!isMasterSwitchCancellation(err)) throw err;
+    res.status(503).json({ success: false, code: 'AI_AGENT_DISABLED', error: AGENT_DISABLED_MESSAGE });
+    return true;
+  }
+}
+
+function rejectDisabledAIAgentRedirect(res, path = '/admin') {
+  try {
+    assertAIAgentEnabled();
+    return false;
+  } catch (err) {
+    if (!isMasterSwitchCancellation(err)) throw err;
+    const separator = path.includes('?') ? '&' : '?';
+    res.redirect(path + separator + 'error=' + encodeURIComponent(AGENT_DISABLED_MESSAGE));
+    return true;
+  }
+}
+
 function queueVisionCapabilityRefresh(providers = null, options = {}) {
+  if (!isAIAgentEnabled()) return false;
+  const epoch = typeof getAIAgentRuntimeEpoch === 'function' ? getAIAgentRuntimeEpoch() : undefined;
   setTimeout(async () => {
     try {
+      assertAIAgentEnabled({ epoch });
       const { ensureVisionProviderCapabilities } = require('../ai/client');
       const targets = providers || db.getAIProviders().filter(p => p.enabled);
       await ensureVisionProviderCapabilities(targets, { timeoutMs: 60 * 1000, ...options });
+      assertAIAgentEnabled({ epoch });
     } catch (err) {
+      if (isMasterSwitchCancellation(err)) return;
       try { db.logAgent('technician', '视觉模型能力检测', 'failed', err.message); } catch {}
     }
   }, 0);
+  return true;
 }
 
 const LOGIN_LOCKOUT = 15 * 60 * 1000; // 15 分钟
@@ -307,6 +387,8 @@ router.get('/logout', (req, res) => {
 
 // ============ 仪表盘 ============
 router.get('/', (req, res) => {
+  const config = getConfig();
+  const agentEnabled = isAIAgentEnabled();
   const stats = db.getStats();
   const rawAgentLogs = db.getAgentLogs(200);
   const agentLogs = enrichAgentLogsAI(rawAgentLogs.slice(0, 30));
@@ -316,11 +398,12 @@ router.get('/', (req, res) => {
   try { outage = require('../ai/client').getOutageStatus(); } catch {}
   let rageStatus = { active: false, level: 3 };
   try { rageStatus = require('../scheduler').getRageModeStatus(); } catch {}
-  const workMode = getConfig().work_mode || 'smart';
-  const activityBrief = buildActivityBrief({ logs: rawAgentLogs, stats, config: getConfig() });
+  const workMode = config.work_mode || 'smart';
+  const activityBrief = buildActivityBrief({ logs: rawAgentLogs, stats, config });
+  const automationRuntimeStatus = getAutomationRuntimeStatus();
   let autonomyPlan = { snapshot: {}, actions: [] };
   try { autonomyPlan = require('../ai/autonomy-director').buildCurrentAutonomyPlan(db.getDb()); } catch {}
-  res.render('admin/dashboard', { title: '控制面板', stats, agentLogs, agentStatuses, agentRoles: AGENT_ROLES, agentRoleNames: AGENT_ROLE_NAMES, schedules, outage, rageStatus, workMode, activityBrief, autonomyPlan, getConfig, csrfToken: req.session?.csrf || '', success: req.query.success, error: req.query.error });
+  res.render('admin/dashboard', { title: '控制面板', stats, agentLogs, agentStatuses, agentRoles: AGENT_ROLES, agentRoleNames: AGENT_ROLE_NAMES, schedules, outage, rageStatus, workMode, activityBrief, autonomyPlan, agentEnabled, aiAgentEnabled: agentEnabled, automationRuntimeStatus, getConfig, csrfToken: req.session?.csrf || '', success: req.query.success, error: req.query.error });
 });
 
 // ============ 系统更新 ============
@@ -407,6 +490,7 @@ router.post('/settings/tavily/save', requireCsrf, (req, res) => {
 
 router.post('/settings/tavily/test', requireCsrf, async (req, res) => {
   try {
+    if (rejectDisabledAIAgentJSON(res)) return;
     const { testTavilyKeys, maskTavilyKey } = require('../ai/search');
     const keys = normalizeTavilyKeyInput(req.body.tavily_api_key ?? db.getSetting('tavily_api_key') ?? '');
     const results = await testTavilyKeys(keys);
@@ -499,6 +583,10 @@ router.post('/backup/restore', async (req, res) => {
     const upload = form.files.backup_file;
     if (!upload || !upload.filename || !upload.data.length) throw new Error('请选择要导入的备份文件');
     const restored = restoreBackup(upload.filename, upload.data, form.fields.sections);
+    refreshConfig();
+    if (isAIAgentEnabled()) resumeAIAgentRuntime();
+    else stopAIAgentRuntime();
+    syncAIAutomationRuntime();
     const labels = restored.map(id => BACKUP_SECTIONS.find(section => section.id === id)?.label || id).join('、');
     res.redirect('/admin/backup?success=' + encodeURIComponent(`已还原：${labels}`));
   } catch (err) {
@@ -526,14 +614,45 @@ router.post('/change-password', requireCsrf, (req, res) => {
   res.redirect('/admin/settings?success=' + encodeURIComponent('密码已修改'));
 });
 
-// 切换自动循环
+// AI Agent 总开关（显式状态，重复提交不会反向切换）
+router.post('/ai-agent-control', requireCsrf, (req, res) => {
+  const enabled = String(normalizeSettingValue(req.body.enabled) ?? '');
+  if (enabled !== '0' && enabled !== '1') {
+    return res.redirect('/admin?error=' + encodeURIComponent('无效的 AI Agent 总开关状态'));
+  }
+
+  try {
+    db.setSetting('ai_agent_enabled', enabled);
+    refreshConfig();
+    if (enabled === '0') stopAIAgentRuntime();
+    else resumeAIAgentRuntime();
+    syncAIAutomationRuntime();
+    const message = enabled === '1'
+      ? 'AI Agent 已开启，自动任务将按原有自动循环与工作模式配置恢复'
+      : 'AI Agent 已关闭，网站当前仅保留浏览功能';
+    return res.redirect('/admin?success=' + encodeURIComponent(message));
+  } catch (err) {
+    return res.redirect('/admin?error=' + encodeURIComponent(err.message));
+  }
+});
+
+// 自动循环只控制自动调度；AI Agent 总开关开启时，关闭循环仍允许手动 AI 操作。
 router.post('/toggle-loop', requireCsrf, (req, res) => {
-  const config = getConfig();
-  const newState = config.ai_loop_enabled === '1' ? '0' : '1';
-  db.setSetting('ai_loop_enabled', newState);
-  refreshConfig();
-  if (newState === '1') { try { const { startScheduler } = require('../scheduler'); startScheduler(); } catch {} }
-  res.redirect('/admin?success=' + encodeURIComponent(newState === '1' ? '自动循环已开启' : '自动循环已关闭'));
+  const enabled = String(normalizeSettingValue(req.body.enabled) ?? '');
+  if (enabled !== '0' && enabled !== '1') {
+    return res.redirect('/admin?error=' + encodeURIComponent('无效的自动循环状态'));
+  }
+  try {
+    db.setSetting('ai_loop_enabled', enabled);
+    refreshConfig();
+    syncAIAutomationRuntime();
+    const message = enabled === '1'
+      ? (isAIAgentEnabled() ? '自动循环已开启' : '自动循环配置已开启，将在 AI Agent 总开关恢复后运行')
+      : '自动循环已关闭；手动 AI 操作仍可在总开关开启时使用';
+    return res.redirect('/admin?success=' + encodeURIComponent(message));
+  } catch (err) {
+    return res.redirect('/admin?error=' + encodeURIComponent(err.message));
+  }
 });
 
 // ============ 工作模式切换 ============
@@ -544,17 +663,18 @@ router.post('/work-mode', requireCsrf, (req, res) => {
   db.setSetting('rage_level', String(level));
   refreshConfig();
 
-  // 重启调度器以应用新模式
+  // 统一同步入口会同时服从总开关和自动循环，模式保存不能绕过两级开关。
   try {
-    const { stopScheduler, startScheduler, startRageMode } = require('../scheduler');
-    stopScheduler();
-    if (mode === 'rage') {
-      startRageMode(level);
-      res.redirect('/admin/settings?success=' + encodeURIComponent(`🔥 狂暴模式已启动！档位 ${level}，${level} 路并发`));
+    syncAIAutomationRuntime();
+    let message;
+    if (!isAIAgentEnabled()) {
+      message = `工作模式已保存为${mode === 'rage' ? `狂暴模式（档位 ${level}）` : '智能模式'}；AI Agent 总开关恢复后生效`;
+    } else if (!isAIAgentAutomationEnabled()) {
+      message = `工作模式已保存为${mode === 'rage' ? `狂暴模式（档位 ${level}）` : '智能模式'}；开启自动循环后生效`;
     } else {
-      startScheduler();
-      res.redirect('/admin/settings?success=' + encodeURIComponent('🧠 智能模式已恢复'));
+      message = mode === 'rage' ? `🔥 狂暴模式已启动！档位 ${level}，${level} 路并发` : '🧠 智能模式已恢复';
     }
+    res.redirect('/admin/settings?success=' + encodeURIComponent(message));
   } catch (err) {
     res.redirect('/admin/settings?error=' + encodeURIComponent(err.message));
   }
@@ -665,6 +785,7 @@ router.post('/providers/:id/delete', requireCsrf, (req, res) => {
 });
 
 router.post('/providers/:id/test', requireCsrf, async (req, res) => {
+  if (rejectDisabledAIAgentJSON(res)) return;
   const provider = db.getAIProviders().find(p => p.id === parseInt(req.params.id));
   if (!provider) return res.json({ success: false, error: '提供商不存在' });
   const result = await testConnection(provider);
@@ -715,6 +836,7 @@ router.post('/image-providers/:id/delete', requireCsrf, (req, res) => {
 });
 
 router.post('/image-providers/:id/test', requireCsrf, async (req, res) => {
+  if (rejectDisabledAIAgentJSON(res)) return;
   const provider = db.getImageProviders().find(p => p.id === parseInt(req.params.id));
   if (!provider) return res.json({ success: false, error: '生图提供商不存在' });
   const { testImageProvider } = require('../ai/article-image');
@@ -873,24 +995,34 @@ router.post('/articles/:id/status', requireCsrf, (req, res) => {
 
 // AI 润色文章
 router.post('/articles/:id/polish', requireCsrf, async (req, res) => {
+  if (rejectDisabledAIAgentRedirect(res, '/admin/articles')) return;
+  let article = null;
+  let polishStarted = false;
   try {
-    const article = db.getPageById(parseInt(req.params.id));
-    if (!article) return res.redirect('/admin/articles?error=' + encodeURIComponent('文章不存在'));
-    const { callAIForJSON } = require('../ai/client');
-    const polishLogId = db.logAgent('polisher', '润色文章', 'running', `润色: ${article.title}`);
-    const { data } = await withAgentLogContext(polishLogId, () => callAIForJSON([
-      { role: 'system', content: '你是专业的内容编辑。请润色以下文章，使其更专业、更有深度、更易读。保持原文结构和核心观点，但提升文字质量和信息密度。以 JSON 格式返回。' },
-      { role: 'user', content: `请润色以下文章（当前日期：${new Date().toLocaleDateString('zh-CN')}）：\n\n标题：${article.title}\n\n${article.content_md}\n\n返回 JSON: {"title":"润色后标题","summary":"润色后摘要","content_md":"润色后全文","seo_title":"SEO标题","seo_description":"SEO描述"}` }
-    ], { maxTokens: 8192 }));
-    const { marked } = require('marked');
-    const { createDOMPurify } = require('../ai/utils');
-    const DOMPurify = createDOMPurify();
-    db.updatePage(article.id, { title: data.title || article.title, summary: data.summary || article.summary, content_md: data.content_md || article.content_md, content_html: DOMPurify.sanitize(marked(data.content_md || article.content_md)), seo_title: data.seo_title || article.seo_title, seo_description: data.seo_description || article.seo_description });
-    db.logAgent('polisher', '润色文章', 'success', `完成: ${article.title}`);
+    await runAIAgentOperation(async () => {
+      assertAIAgentEnabled();
+      article = db.getPageById(parseInt(req.params.id));
+      if (!article) throw new Error('文章不存在');
+      const { callAIForJSON } = require('../ai/client');
+      const polishLogId = db.logAgent('polisher', '润色文章', 'running', `润色: ${article.title}`);
+      polishStarted = true;
+      const { data } = await withAgentLogContext(polishLogId, () => callAIForJSON([
+        { role: 'system', content: '你是专业的内容编辑。请润色以下文章，使其更专业、更有深度、更易读。保持原文结构和核心观点，但提升文字质量和信息密度。以 JSON 格式返回。' },
+        { role: 'user', content: `请润色以下文章（当前日期：${new Date().toLocaleDateString('zh-CN')}）：\n\n标题：${article.title}\n\n${article.content_md}\n\n返回 JSON: {"title":"润色后标题","summary":"润色后摘要","content_md":"润色后全文","seo_title":"SEO标题","seo_description":"SEO描述"}` }
+      ], { maxTokens: 8192 }));
+      assertAIAgentEnabled();
+      const { marked } = require('marked');
+      const { createDOMPurify } = require('../ai/utils');
+      const DOMPurify = createDOMPurify();
+      db.updatePage(article.id, { title: data.title || article.title, summary: data.summary || article.summary, content_md: data.content_md || article.content_md, content_html: DOMPurify.sanitize(marked(data.content_md || article.content_md)), seo_title: data.seo_title || article.seo_title, seo_description: data.seo_description || article.seo_description });
+      db.logAgent('polisher', '润色文章', 'success', `完成: ${article.title}`);
+    });
     res.redirect('/admin/articles/' + article.id + '/edit?success=' + encodeURIComponent('润色完成'));
   } catch (err) {
-    db.logAgent('polisher', '润色文章', 'failed', err.message);
-    res.redirect('/admin/articles?error=' + encodeURIComponent('润色失败: ' + err.message));
+    const cancelled = isMasterSwitchCancellation(err);
+    if (polishStarted && !cancelled) db.logAgent('polisher', '润色文章', 'failed', err.message);
+    const message = cancelled ? AGENT_DISABLED_MESSAGE : '润色失败: ' + err.message;
+    res.redirect('/admin/articles?error=' + encodeURIComponent(message));
   }
 });
 
@@ -943,25 +1075,35 @@ router.get('/logs', (req, res) => {
 router.post('/trigger/:taskType', requireCsrf, async (req, res) => {
   const { taskType } = req.params;
   try {
+    if (rejectDisabledAIAgentRedirect(res)) return;
     if (db.getAIProviders().filter(p => p.enabled).length === 0) return res.redirect('/admin?error=' + encodeURIComponent('请先添加 AI 提供商'));
     const { executeTask } = require('../scheduler');
-    executeTask(taskType).catch(err => console.error(`任务 ${taskType} 失败:`, err));
+    executeTask(taskType).catch(err => {
+      if (!isMasterSwitchCancellation(err)) console.error(`任务 ${taskType} 失败:`, err);
+    });
     res.redirect('/admin?success=' + encodeURIComponent(`任务 ${taskType} 已触发`));
   } catch (err) { res.redirect('/admin?error=' + encodeURIComponent(err.message)); }
 });
 
 // ============ 冷启动 / 清除 ============
 router.post('/cold-start', requireCsrf, async (req, res) => {
+  if (rejectDisabledAIAgentRedirect(res)) return;
   if (db.getAIProviders().filter(p => p.enabled).length === 0) return res.redirect('/admin?error=' + encodeURIComponent('请先添加 AI 提供商'));
-  try { const { coldStart } = require('../scheduler'); coldStart().catch(err => console.error('冷启动失败:', err)); res.redirect('/admin?success=' + encodeURIComponent('冷启动已触发，正在生成初始内容...')); } catch (err) { res.redirect('/admin?error=' + encodeURIComponent(err.message)); }
+  try {
+    const { coldStart } = require('../scheduler');
+    coldStart().catch(err => { if (!isMasterSwitchCancellation(err)) console.error('冷启动失败:', err); });
+    res.redirect('/admin?success=' + encodeURIComponent('冷启动已触发，正在生成初始内容...'));
+  } catch (err) { res.redirect('/admin?error=' + encodeURIComponent(err.message)); }
 });
 
 router.post('/clear-content', requireCsrf, async (req, res) => {
   try {
+    if (rejectDisabledAIAgentRedirect(res)) return;
+    assertAIAgentEnabled();
     db.clearAllContent();
     refreshConfig();
     const { coldStart } = require('../scheduler');
-    coldStart().catch(err => console.error('重新生成失败:', err));
+    coldStart().catch(err => { if (!isMasterSwitchCancellation(err)) console.error('重新生成失败:', err); });
     res.redirect('/admin?success=' + encodeURIComponent('已清除旧内容，正在重新生成...'));
   } catch (err) { res.redirect('/admin?error=' + encodeURIComponent(err.message)); }
 });

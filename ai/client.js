@@ -6,6 +6,14 @@ const { executeTool, getToolDefinitions } = require('./tools');
 const { shouldUseMoA, runMoA } = require('./moa');
 const { selectReviewerModel, normalizeManualRankings } = require('./model-intelligence');
 const { getAgentLogContext } = require('./agent-log-context');
+const {
+  assertAIAgentEnabled,
+  isAIAgentAutomationEnabled,
+  isAIAgentDisabledError,
+  createAIAgentRequestSignal,
+  getAIAgentRuntimeEpoch,
+  runAIAgentOperation,
+} = require('./agent-control');
 
 const DEFAULT_AI_TIMEOUT_MS = 5 * 60 * 1000;
 const DEFAULT_VISION_CAPABILITY_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -394,6 +402,8 @@ function reasoningRequestConfigs(provider, profile, decision = null, recognized 
 }
 
 async function requestChatCompletion(provider, credential, messages, options = {}) {
+  const operationEpoch = getAIAgentRuntimeEpoch();
+  assertAIAgentEnabled({ epoch: operationEpoch });
   const fetchImpl = options.fetchImpl || fetch;
   const { apiKey, model } = credential;
   const url = `${provider.base_url.replace(/\/+$/, '')}/chat/completions`;
@@ -406,20 +416,35 @@ async function requestChatCompletion(provider, credential, messages, options = {
     if (profile && unsupportedDialects.has(profile.dialect)) continue;
     const configs = reasoningRequestConfigs(provider, profile, plan.decision, plan.recognized);
     for (const requestConfig of configs) {
+      assertAIAgentEnabled({ epoch: operationEpoch });
       const body = buildChatCompletionBody(provider, model, messages, options, profile, requestConfig);
-      const response = await fetchImpl(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiKey}` },
-        body: JSON.stringify(body),
-        signal: AbortSignal.timeout(options.timeoutMs ?? DEFAULT_AI_TIMEOUT_MS),
-      });
+      let response;
+      try {
+        response = await fetchImpl(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiKey}` },
+          body: JSON.stringify(body),
+          signal: createAIAgentRequestSignal(options.timeoutMs ?? DEFAULT_AI_TIMEOUT_MS, { epoch: operationEpoch }),
+        });
+      } catch (err) {
+        try { assertAIAgentEnabled({ epoch: operationEpoch }); } catch (controlErr) { throw controlErr; }
+        throw err;
+      }
+      assertAIAgentEnabled({ epoch: operationEpoch });
 
       if (response.ok) {
         if (plan.cacheDecision) rememberReasoningDecision(provider, model, profile, requestConfig, { forceRefresh: plan.reprobe });
         return { response, body, profile, requestConfig, url };
       }
 
-      const errorText = await response.text();
+      let errorText;
+      try {
+        errorText = await response.text();
+      } catch (err) {
+        try { assertAIAgentEnabled({ epoch: operationEpoch }); } catch (controlErr) { throw controlErr; }
+        throw err;
+      }
+      assertAIAgentEnabled({ epoch: operationEpoch });
       const failure = { response, errorText, body, profile, requestConfig, url };
       if (profile && isReasoningTokenParameterError(response.status, errorText)) {
         lastCompatibilityFailure = failure;
@@ -505,6 +530,8 @@ function classifyVisionProbeFailure(status, errorText) {
 }
 
 async function testProviderVisionCapabilities(provider, options = {}) {
+  const operationEpoch = getAIAgentRuntimeEpoch();
+  assertAIAgentEnabled({ epoch: operationEpoch });
   const timeoutMs = options.timeoutMs ?? DEFAULT_AI_TIMEOUT_MS;
   const keys = parseAIProviderKeys(provider.api_key);
   const models = parseAIProviderModels(provider.model);
@@ -517,10 +544,12 @@ async function testProviderVisionCapabilities(provider, options = {}) {
   }
 
   for (const model of models) {
+    assertAIAgentEnabled({ epoch: operationEpoch });
     let lastError = null;
     let lastErrorType = 'transient';
     try {
       for (const apiKey of keys) {
+        assertAIAgentEnabled({ epoch: operationEpoch });
         const request = await requestChatCompletion(provider, { apiKey, model }, buildVisionProbeMessages(), {
           ...options,
           temperature: 0,
@@ -551,6 +580,7 @@ async function testProviderVisionCapabilities(provider, options = {}) {
         }
 
         const data = await response.json();
+        assertAIAgentEnabled({ epoch: operationEpoch });
         const content = data.choices?.[0]?.message?.content || '';
         const supported = isVisionProbeSuccess(content);
         results[model] = {
@@ -577,6 +607,7 @@ async function testProviderVisionCapabilities(provider, options = {}) {
         };
       }
     } catch (err) {
+      if (isAIAgentDisabledError(err)) throw err;
       results[model] = {
         supported: false,
         checked_at: checkedAt,
@@ -588,6 +619,7 @@ async function testProviderVisionCapabilities(provider, options = {}) {
     }
   }
 
+  assertAIAgentEnabled({ epoch: operationEpoch });
   return { checkedAt, visionModels, results };
 }
 
@@ -684,11 +716,15 @@ function mergeVisionCapability(provider, capability, checkedModels) {
 }
 
 async function ensureVisionProviderCapabilities(providers = [], options = {}) {
+  const operationEpoch = getAIAgentRuntimeEpoch();
+  assertAIAgentEnabled({ epoch: operationEpoch });
   for (const provider of providers) {
+    assertAIAgentEnabled({ epoch: operationEpoch });
     if (!provider.enabled) continue;
     const modelsToCheck = visionModelsNeedingRefresh(provider, options);
     if (modelsToCheck.length === 0) continue;
     const partial = await testProviderVisionCapabilities({ ...provider, model: modelsToCheck.join(',') }, options);
+    assertAIAgentEnabled({ epoch: operationEpoch });
     const capability = mergeVisionCapability(provider, partial, modelsToCheck);
     markProviderVisionCapabilities(provider, capability);
     provider.vision_models = capability.visionModels.join(',');
@@ -777,6 +813,7 @@ const outageState = {
   checkInterval: null,  // 定时器句柄
   failCount: 0,         // 连续失败次数
   onRecover: null,      // 恢复回调
+  generation: 0,       // 防止已停止的旧探针在重启后提交结果
 };
 
 const CHECK_INTERVAL = 3 * 60 * 1000; // 每 3 分钟检查一次
@@ -786,43 +823,56 @@ const CHECK_INTERVAL = 3 * 60 * 1000; // 每 3 分钟检查一次
  */
 function startRecovery() {
   if (outageState.checkInterval) return; // 已经在轮询
+  if (!isAIAgentAutomationEnabled()) return;
 
   outageState.active = true;
   outageState.startedAt = outageState.startedAt || new Date().toISOString();
+  const recoveryGeneration = ++outageState.generation;
   console.log(`🚨 AI 提供商全部故障，启动自动恢复轮询（每 ${CHECK_INTERVAL / 1000}s 检查一次）`);
 
   outageState.checkInterval = setInterval(async () => {
+    if (!isAIAgentAutomationEnabled()) {
+      stopRecovery();
+      return;
+    }
     outageState.lastCheck = new Date().toISOString();
     try {
-      const providers = rankAIProviders(getAIProviders().filter(p => p.enabled));
-      if (providers.length === 0) return;
+      await runAIAgentOperation(async () => {
+        const providers = rankAIProviders(getAIProviders().filter(p => p.enabled));
+        if (providers.length === 0) return;
 
-      // 用最轻量的请求探测 provider 是否恢复
-      const provider = providers[0];
-      const { apiKey, model } = chooseProviderCredential(provider, { first: true });
-      const request = await requestChatCompletion(provider, { apiKey, model }, [{ role: 'user', content: 'hi' }], {
-        maxTokens: 5,
-        reasoning: false,
-        timeoutMs: 10000,
-      });
-      const response = request.response;
+        // 用最轻量的请求探测 provider 是否恢复
+        const provider = providers[0];
+        const { apiKey, model } = chooseProviderCredential(provider, { first: true });
+        const request = await requestChatCompletion(provider, { apiKey, model }, [{ role: 'user', content: 'hi' }], {
+          maxTokens: 5,
+          reasoning: false,
+          timeoutMs: 10000,
+        });
+        if (recoveryGeneration !== outageState.generation || !isAIAgentAutomationEnabled()) return;
+        const response = request.response;
 
-      if (response.ok) {
-        // 恢复了！
-        const duration = Math.round((Date.now() - new Date(outageState.startedAt).getTime()) / 60000);
-        console.log(`✅ AI 提供商已恢复！故障持续 ${duration} 分钟`);
-        stopRecovery();
+        if (response.ok) {
+          // 恢复了！
+          const duration = Math.round((Date.now() - new Date(outageState.startedAt).getTime()) / 60000);
+          console.log(`✅ AI 提供商已恢复！故障持续 ${duration} 分钟`);
+          stopRecovery();
 
-        // 触发补偿任务
-        if (outageState.onRecover) {
-          console.log('🔄 触发故障恢复补偿任务...');
-          try { await outageState.onRecover(); } catch (e) { console.error('补偿任务失败:', e.message); }
+          // 触发补偿任务
+          if (outageState.onRecover) {
+            console.log('🔄 触发故障恢复补偿任务...');
+            try { await outageState.onRecover(); } catch (e) { console.error('补偿任务失败:', e.message); }
+          }
+        } else {
+          outageState.failCount++;
+          console.log(`⏳ AI 提供商仍不可用 (${response.status})，已检测 ${outageState.failCount} 次`);
         }
-      } else {
-        outageState.failCount++;
-        console.log(`⏳ AI 提供商仍不可用 (${response.status})，已检测 ${outageState.failCount} 次`);
-      }
+      });
     } catch (err) {
+      if (isAIAgentDisabledError(err)) {
+        stopRecovery();
+        return;
+      }
       outageState.failCount++;
       console.log(`⏳ AI 提供商仍不可用 (${err.message})，已检测 ${outageState.failCount} 次`);
     }
@@ -833,6 +883,7 @@ function startRecovery() {
  * 停止故障恢复轮询
  */
 function stopRecovery() {
+  outageState.generation += 1;
   if (outageState.checkInterval) {
     clearInterval(outageState.checkInterval);
     outageState.checkInterval = null;
@@ -868,9 +919,12 @@ function setRecoveryCallback(fn) {
  * 调用 AI API（自动选择提供商、故障转移、自动重试、故障恢复）
  */
 async function callAI(messages, options = {}) {
+  const operationEpoch = getAIAgentRuntimeEpoch();
+  assertAIAgentEnabled({ epoch: operationEpoch });
   let providers = rankAIProviders(getAIProviders().filter(p => p.enabled));
   if (options.requireVision) {
     await ensureVisionProviderCapabilities(providers, options);
+    assertAIAgentEnabled({ epoch: operationEpoch });
     providers = rankAIProviders(visionCapableProviderCandidates(providers));
     if (providers.length === 0) throw new Error('没有可用的多模态文字 AI 模型，无法执行图片审核');
   }
@@ -886,7 +940,7 @@ async function callAI(messages, options = {}) {
   try {
     const config = require('../config').getConfig();
     if (!reviewRoute.routing && !options.requireVision && shouldUseMoA(options, config)) {
-      return await runMoA(messages, options, {
+      const moaResult = await runMoA(messages, options, {
         getProviders: () => getAIProviders().filter(p => p.enabled),
         rankProviders: rankAIProviders,
         callProvider,
@@ -895,21 +949,29 @@ async function callAI(messages, options = {}) {
           markProviderSuccess(provider, result);
         },
         onFailure: (provider, err) => {
+          if (isAIAgentDisabledError(err)) return;
           incrementProviderUsage(provider.id, false);
           markProviderFailure(provider, err);
         },
+        isCancellation: isAIAgentDisabledError,
       });
+      assertAIAgentEnabled({ epoch: operationEpoch });
+      return moaResult;
     }
   } catch (err) {
+    if (isAIAgentDisabledError(err)) throw err;
     moaFallbackError = err;
     console.log('MoA 模式降级为单模型:', err.message);
   }
 
   let lastError = null;
   for (const provider of providers) {
+    assertAIAgentEnabled({ epoch: operationEpoch });
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
+        assertAIAgentEnabled({ epoch: operationEpoch });
         const result = await callProvider(provider, messages, options);
+        assertAIAgentEnabled({ epoch: operationEpoch });
         incrementProviderUsage(provider.id, true);
         markProviderSuccess(provider, result);
         // 如果之前在故障状态，成功后停止恢复轮询
@@ -917,6 +979,7 @@ async function callAI(messages, options = {}) {
         const routedResult = reviewRoute.routing ? { ...result, reviewRouting: reviewRoute.routing } : result;
         return moaFallbackError ? applyMoAFallbackMarker(routedResult, moaFallbackError) : routedResult;
       } catch (err) {
+        if (isAIAgentDisabledError(err)) throw err;
         incrementProviderUsage(provider.id, false);
         const errorType = markProviderFailure(provider, err);
         lastError = err;
@@ -931,13 +994,15 @@ async function callAI(messages, options = {}) {
   }
 
   // 所有 provider 都失败 → 启动故障恢复
-  if (!outageState.active) startRecovery();
+  if (!outageState.active && isAIAgentAutomationEnabled()) startRecovery();
 
   const finalError = new Error(`所有 AI 提供商均失败，最后错误: ${lastError?.message}`);
   throw copyAIErrorMeta(finalError, lastError);
 }
 
 async function callProvider(provider, messages, options = {}) {
+  const operationEpoch = getAIAgentRuntimeEpoch();
+  assertAIAgentEnabled({ epoch: operationEpoch });
   // 多密钥/多模型：逗号分隔，随机选择实现负载均衡
   const { apiKey, model } = chooseProviderCredential(provider, options);
   notifyProviderSelected(provider, model, options);
@@ -954,12 +1019,14 @@ async function callProvider(provider, messages, options = {}) {
     }
 
     const data = await response.json();
+    assertAIAgentEnabled({ epoch: operationEpoch });
     const content = data.choices?.[0]?.message?.content || '';
     const tokensUsed = data.usage?.total_tokens || 0;
     const toolCalls = data.choices?.[0]?.message?.tool_calls || null;
 
     return { content, model: data.model || model, tokensUsed, provider: provider.name, providerId: provider.id, toolCalls };
   } catch (err) {
+    try { assertAIAgentEnabled({ epoch: operationEpoch }); } catch (controlErr) { throw controlErr; }
     throw attachAIErrorMeta(err, provider, model);
   }
 }
@@ -976,12 +1043,16 @@ function applyMoAFallbackMarker(result = {}, err) {
  * 带工具调用的 AI 对话（自动执行工具并循环）
  */
 async function callAIWithTools(messages, options = {}, maxRounds = 3) {
+  const operationEpoch = getAIAgentRuntimeEpoch();
+  assertAIAgentEnabled({ epoch: operationEpoch });
   const allMessages = [...messages];
   let totalTokens = 0;
   let provider = '';
 
   for (let round = 0; round < maxRounds; round++) {
+    assertAIAgentEnabled({ epoch: operationEpoch });
     const result = await callAI(allMessages, { ...options, useTools: true });
+    assertAIAgentEnabled({ epoch: operationEpoch });
     totalTokens += result.tokensUsed;
     provider = result.provider;
 
@@ -1003,8 +1074,10 @@ async function callAIWithTools(messages, options = {}, maxRounds = 3) {
       try {
         toolResult = await executeTool(fnName, args);
       } catch (e) {
+        if (isAIAgentDisabledError(e)) throw e;
         toolResult = { error: e.message };
       }
+      assertAIAgentEnabled({ epoch: operationEpoch });
 
       allMessages.push({
         role: 'tool',
@@ -1015,7 +1088,9 @@ async function callAIWithTools(messages, options = {}, maxRounds = 3) {
   }
 
   // 最后一轮不带工具
+  assertAIAgentEnabled({ epoch: operationEpoch });
   const finalResult = await callAI(allMessages, { ...options, useTools: false });
+  assertAIAgentEnabled({ epoch: operationEpoch });
   return { content: finalResult.content, tokensUsed: totalTokens + finalResult.tokensUsed, provider, rounds: maxRounds };
 }
 
@@ -1137,6 +1212,8 @@ function parseJSON(text) {
  */
 async function testConnection(provider) {
   try {
+    assertAIAgentEnabled();
+    const operationEpoch = getAIAgentRuntimeEpoch();
     const { apiKey, model } = chooseProviderCredential(provider, { first: true });
     const request = await requestChatCompletion(provider, { apiKey, model }, [{ role: 'user', content: '回复"连接成功"' }], {
       maxTokens: 50,
@@ -1145,6 +1222,7 @@ async function testConnection(provider) {
     const response = request.response;
     if (!response.ok) return { success: false, error: `HTTP ${response.status}: ${String(request.errorText || '').slice(0, 200)}` };
     const data = await response.json();
+    assertAIAgentEnabled({ epoch: operationEpoch });
     const visionTarget = provider.enabled ? provider : { ...provider, enabled: true };
     await ensureVisionProviderCapabilities([visionTarget], { forceVisionCheck: true });
     const vision = {
@@ -1159,4 +1237,4 @@ async function testConnection(provider) {
   } catch (err) { return { success: false, error: err.message }; }
 }
 
-module.exports = { callAI, callProvider, callAIWithTools, callAIForJSON, parseJSON, testConnection, getOutageStatus, setRecoveryCallback, DEFAULT_AI_TIMEOUT_MS, DEFAULT_VISION_CAPABILITY_TTL_MS, VISION_PROBE_VERSION, rankAIProviders, routeReviewProviders, classifyProviderError, chooseProviderCredential, parseAIProviderKeys, parseAIProviderModels, testProviderVisionCapabilities, visionCapableProviderCandidates, ensureVisionProviderCapabilities, shouldFallbackFromMoAParseError, applyMoAFallbackMarker, markProviderFailure, markProviderSuccess, buildChatCompletionBody };
+module.exports = { callAI, callProvider, callAIWithTools, callAIForJSON, parseJSON, testConnection, getOutageStatus, setRecoveryCallback, stopRecovery, DEFAULT_AI_TIMEOUT_MS, DEFAULT_VISION_CAPABILITY_TTL_MS, VISION_PROBE_VERSION, rankAIProviders, routeReviewProviders, classifyProviderError, chooseProviderCredential, parseAIProviderKeys, parseAIProviderModels, testProviderVisionCapabilities, visionCapableProviderCandidates, ensureVisionProviderCapabilities, shouldFallbackFromMoAParseError, applyMoAFallbackMarker, markProviderFailure, markProviderSuccess, buildChatCompletionBody };

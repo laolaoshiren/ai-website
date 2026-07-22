@@ -101,19 +101,20 @@ app.use((err, req, res, next) => {
     console.log('Article image metadata repair skipped:', err.message);
   }
 
-  const { isAIConfigured, getConfig } = require('./config');
-  const config = getConfig();
+  const { isAIConfigured } = require('./config');
+  const { isAIAgentEnabled } = require('./ai/agent-control');
 
   // 🖼️ 自动检测并生成站标
   try {
     const { ensureFavicon } = require('./ai/favicon');
-    if (isAIConfigured()) {
+    if (!isAIAgentEnabled()) {
+      console.log('⏸️ AI Agent 总开关已关闭，跳过站标生成');
+    } else if (isAIConfigured()) {
       await ensureFavicon();
     } else {
-      const { hasFavicon, generateFavicon } = require('./ai/favicon');
+      const { hasFavicon } = require('./ai/favicon');
       if (!hasFavicon()) {
-        // 没有 AI 也生成一个 fallback
-        generateFavicon(config.site_title || 'AI');
+        console.log('ℹ️ 未配置 AI 提供商，站标将使用内置 fallback');
       }
     }
   } catch (err) {
@@ -134,17 +135,25 @@ app.use((err, req, res, next) => {
       const admin = require('./db/database').getAdmin();
       if (!admin.setup) {
         console.log('🔑 首次使用！请访问 /admin/setup 设置管理员密码');
-      } else if (isAIConfigured() && config.ai_loop_enabled === '1') {
-        // 检查是否之前是狂暴模式
-        const workMode = config.work_mode || 'smart';
-        if (workMode === 'rage') {
-          const level = parseInt(config.rage_level) || 3;
-          try { const { startRageMode } = require('./scheduler'); startRageMode(level); console.log(`🔥 狂暴模式已恢复（档位 ${level}）`); } catch (err) { console.error('狂暴模式启动失败:', err.message); }
-        } else {
-          try { const { startScheduler } = require('./scheduler'); startScheduler(); console.log('⏰ 定时任务调度器已启动'); } catch (err) { console.error('调度器启动失败:', err.message); }
-        }
       } else {
-        console.log('⏸  请访问 /admin 配置 AI 提供商后启用自动循环');
+        try {
+          const runtime = require('./scheduler').syncAutomationRuntime();
+          if (runtime.reason === 'agent-disabled') {
+            console.log('⏸️ AI Agent 总开关已关闭，网站以只读浏览模式运行');
+          } else if (runtime.reason === 'loop-disabled') {
+            console.log('⏸️ 自动循环已关闭；手动 AI 操作仍可使用');
+          } else if (runtime.reason === 'provider-unavailable') {
+            console.log('⏸️ 请访问 /admin 配置可用的 AI 提供商');
+          } else if (runtime.reason === 'running' && runtime.mode === 'rage') {
+            console.log(`🔥 狂暴模式已恢复（档位 ${runtime.level}）`);
+          } else if (runtime.reason === 'running') {
+            console.log('⏰ 定时任务调度器已启动');
+          } else {
+            console.log(`⏸️ AI 自动运行未启动（${runtime.reason || 'unknown'}）`);
+          }
+        } catch (err) {
+          console.error('调度器启动失败:', err.message);
+        }
       }
     });
 
@@ -161,6 +170,7 @@ app.use((err, req, res, next) => {
     // 优雅关闭：SIGTERM / SIGINT
     const gracefulShutdown = (signal) => {
       console.log(`\n🛑 收到 ${signal}，正在优雅关闭...`);
+      try { require('./ai/agent-control').stopAIAgentRuntime(); } catch {}
       try { const { stopScheduler } = require('./scheduler'); stopScheduler(); console.log('⏰ 调度器已停止'); } catch {}
       try { const { saveDb } = require('./db/database'); saveDb(); console.log('💾 数据库已保存'); } catch {}
       server.close(() => { console.log('🔌 服务器已关闭'); process.exit(0); });

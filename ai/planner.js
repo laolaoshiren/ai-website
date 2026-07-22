@@ -7,8 +7,11 @@ const { getCategories, getAllPages, upsertCategory, insertPage, getAnalyticsSumm
 const { slugify } = require('./utils');
 const { getLatestNews, searchWeb } = require('./search');
 const { selectCategoriesForPlanning } = require('./category-policy');
+const { assertAIAgentEnabled, isAIAgentDisabledError, getAIAgentRuntimeEpoch } = require('./agent-control');
 
 async function planStructure() {
+  const operationEpoch = getAIAgentRuntimeEpoch();
+  assertAIAgentEnabled({ epoch: operationEpoch });
   const existingCategories = getCategories();
   const existingArticles = getAllPages('published');
   const analyticsSummary = getAnalyticsSummary(30);
@@ -25,19 +28,24 @@ async function planStructure() {
       const topicNews = await searchWeb(site.theme, 3);
       latestNews.push(...topicNews);
     }
+    assertAIAgentEnabled({ epoch: operationEpoch });
     console.log(`  ✅ 获取到 ${latestNews.length} 条最新资讯`);
   } catch (err) {
+    if (isAIAgentDisabledError(err)) throw err;
     console.log('  ⚠️ 获取资讯跳过:', err.message);
   }
 
+  assertAIAgentEnabled({ epoch: operationEpoch });
   const messages = getPlannerPrompt(existingCategories, existingArticles, analyticsSummary, latestNews);
   const { data, model, tokensUsed, provider } = await callAIForJSON(messages, {
     taskType: 'plan_structure',
     maxTokens: 4096,
   });
+  assertAIAgentEnabled({ epoch: operationEpoch });
 
   const acceptedCategories = selectCategoriesForPlanning(existingCategories, data.categories, { isColdStart });
   for (const cat of acceptedCategories) {
+    assertAIAgentEnabled({ epoch: operationEpoch });
     upsertCategory(cat.slug, cat.name, cat.description, cat.sort_order || 0, null);
   }
 
@@ -71,6 +79,7 @@ async function planStructure() {
         if (cat) categoryId = cat.id;
       }
 
+      assertAIAgentEnabled({ epoch: operationEpoch });
       insertPage({
         slug,
         title: plan.title,
@@ -88,6 +97,7 @@ async function planStructure() {
 
   // 保存策略说明
   if (data.strategy_notes) {
+    assertAIAgentEnabled({ epoch: operationEpoch });
     const { setSetting } = require('../db/database');
     setSetting('last_strategy_notes', data.strategy_notes);
   }

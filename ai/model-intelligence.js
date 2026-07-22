@@ -1,4 +1,5 @@
 const DEFAULT_OPENROUTER_MODELS_URL = 'https://openrouter.ai/api/v1/models';
+const { assertAIAgentEnabled, createAIAgentRequestSignal, getAIAgentRuntimeEpoch } = require('./agent-control');
 
 const SEEDED_FAMILIES = [
   { pattern: /claude/i, base: 940, reasoning: 955, writing: 940, vision: 900 },
@@ -382,11 +383,26 @@ function selectReviewerModel(providers = [], context = {}) {
 }
 
 async function updateModelRankingsFromOpenRouter(options = {}) {
+  const operationEpoch = getAIAgentRuntimeEpoch();
+  assertAIAgentEnabled({ epoch: operationEpoch });
   const fetchImpl = options.fetchImpl || fetch;
   const url = options.url || DEFAULT_OPENROUTER_MODELS_URL;
-  const response = await fetchImpl(url, { signal: AbortSignal.timeout(options.timeoutMs || 30000) });
+  let response;
+  try {
+    response = await fetchImpl(url, { signal: createAIAgentRequestSignal(options.timeoutMs || 30000, { epoch: operationEpoch }) });
+  } catch (err) {
+    try { assertAIAgentEnabled({ epoch: operationEpoch }); } catch (controlErr) { throw controlErr; }
+    throw err;
+  }
   if (!response.ok) throw new Error(`OpenRouter models request failed (${response.status})`);
-  const data = await response.json();
+  let data;
+  try {
+    data = await response.json();
+  } catch (err) {
+    try { assertAIAgentEnabled({ epoch: operationEpoch }); } catch (controlErr) { throw controlErr; }
+    throw err;
+  }
+  assertAIAgentEnabled({ epoch: operationEpoch });
   const models = (Array.isArray(data?.data) ? data.data : [])
     .map(item => {
       const id = item.id || item.slug || item.name || '';

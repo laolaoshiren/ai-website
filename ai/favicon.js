@@ -5,6 +5,7 @@
 const fs = require('fs');
 const path = require('path');
 const { callAIForJSON } = require('./client');
+const { assertAIAgentEnabled, isAIAgentDisabledError, getAIAgentRuntimeEpoch } = require('./agent-control');
 
 const FAVICON_SVG_PATH = path.join(__dirname, '..', 'public', 'favicon.svg');
 
@@ -19,6 +20,8 @@ function hasFavicon() {
  * 用 AI 生成 SVG 站标
  */
 async function generateFavicon() {
+  const operationEpoch = getAIAgentRuntimeEpoch();
+  assertAIAgentEnabled({ epoch: operationEpoch });
   const { getSiteConfig, getSetting } = require('../config');
   const site = getSiteConfig();
   const title = site.title || getSetting('site_title') || 'AI';
@@ -62,6 +65,7 @@ async function generateFavicon() {
       maxTokens: 2048,
       temperature: 0.8,
     });
+    assertAIAgentEnabled({ epoch: operationEpoch });
 
     let svg = data.svg || '';
     // 清理 SVG：去掉 xml 声明，确保有 viewBox
@@ -78,11 +82,13 @@ async function generateFavicon() {
     const publicDir = path.dirname(FAVICON_SVG_PATH);
     if (!fs.existsSync(publicDir)) fs.mkdirSync(publicDir, { recursive: true });
 
+    assertAIAgentEnabled({ epoch: operationEpoch });
     fs.writeFileSync(FAVICON_SVG_PATH, svg, 'utf8');
     console.log(`✅ 站标已生成: ${FAVICON_SVG_PATH}`);
     if (data.description) console.log(`   设计说明: ${data.description}`);
     return true;
   } catch (err) {
+    if (isAIAgentDisabledError(err)) throw err;
     console.error('❌ 站标生成失败:', err.message);
     // 生成一个默认的 fallback SVG
     generateFallbackFavicon(title);
@@ -116,6 +122,7 @@ function generateFallbackFavicon(title) {
  * 启动时自动检测并生成站标
  */
 async function ensureFavicon() {
+  assertAIAgentEnabled();
   if (!hasFavicon()) {
     console.log('🖼️  未检测到站标，自动生成...');
     await generateFavicon();

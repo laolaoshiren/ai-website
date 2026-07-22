@@ -6,8 +6,11 @@ const { getSEOExpertPrompt } = require('./prompts');
 const { getPublishedPages, getCategories, getAnalyticsSummary, logAgent, updatePage } = require('../db/database');
 const { getSiteConfig } = require('../config');
 const { withAgentLogContext } = require('./agent-log-context');
+const { assertAIAgentEnabled, getAIAgentRuntimeEpoch } = require('./agent-control');
 
 async function runSEOExpert() {
+  const operationEpoch = getAIAgentRuntimeEpoch();
+  assertAIAgentEnabled({ epoch: operationEpoch });
   const pages = getPublishedPages(100);
   const categories = getCategories();
   const analyticsSummary = getAnalyticsSummary(30);
@@ -22,6 +25,7 @@ async function runSEOExpert() {
     maxTokens: 8192,
     temperature: 0.4,
   }));
+  assertAIAgentEnabled({ epoch: operationEpoch });
   const aiMeta = { provider, model };
 
   // 记录审计结果

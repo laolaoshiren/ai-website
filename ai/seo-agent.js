@@ -7,6 +7,7 @@ const { callAIForJSON } = require('./client');
 const { getSEOPrompt } = require('./prompts');
 const { getPublishedPages, getCategories } = require('../db/database');
 const { getConfig } = require('../config');
+const { assertAIAgentEnabled, isAIAgentDisabledError, getAIAgentRuntimeEpoch } = require('./agent-control');
 const {
   buildSitemapIndex,
   buildCategorySitemap,
@@ -19,6 +20,8 @@ const {
 } = require('../utils/seo');
 
 async function updateSEO() {
+  const operationEpoch = getAIAgentRuntimeEpoch();
+  assertAIAgentEnabled({ epoch: operationEpoch });
   const pages = getPublishedPages(1000);
   const categories = getCategories();
   const config = getConfig();
@@ -37,6 +40,7 @@ async function updateSEO() {
         taskType: 'seo_update',
         maxTokens: 4096,
       });
+      assertAIAgentEnabled({ epoch: operationEpoch });
 
       // 处理 AI 返回的 SEO 问题
       if (data.seo_issues) {
@@ -51,6 +55,7 @@ async function updateSEO() {
       }
       return { pages: pages.length, model, tokensUsed, provider, issues: data.seo_issues?.length || 0 };
     } catch (err) {
+      if (isAIAgentDisabledError(err)) throw err;
       console.error('SEO Agent 分析失败（已跳过）:', err.message);
     }
   }

@@ -2,6 +2,12 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { scoreImageModel, normalizeManualRankings } = require('./model-intelligence');
+const {
+  assertAIAgentEnabled,
+  isAIAgentDisabledError,
+  createAIAgentRequestSignal,
+  getAIAgentRuntimeEpoch,
+} = require('./agent-control');
 
 const DEFAULT_IMAGE_SIZE = '1024x768';
 const DEFAULT_IMAGE_TIMEOUT_MS = 5 * 60 * 1000;
@@ -203,10 +209,16 @@ function bufferFromArrayBuffer(arrayBuffer) {
   return Buffer.from(new Uint8Array(arrayBuffer));
 }
 
-async function downloadImageUrl(url, fetchImpl, timeoutMs) {
-  const response = await fetchImpl(url, { signal: AbortSignal.timeout(timeoutMs) });
+async function downloadImageUrl(url, fetchImpl, timeoutMs, options = {}) {
+  const operationEpoch = options.epoch ?? getAIAgentRuntimeEpoch();
+  assertAIAgentEnabled({ epoch: operationEpoch });
+  const response = await fetchImpl(url, {
+    signal: createAIAgentRequestSignal(timeoutMs, { epoch: operationEpoch }),
+  });
+  assertAIAgentEnabled({ epoch: operationEpoch });
   if (!response.ok) throw new Error(`Image download failed (${response.status})`);
   const arrayBuffer = await response.arrayBuffer();
+  assertAIAgentEnabled({ epoch: operationEpoch });
   return {
     buffer: bufferFromArrayBuffer(arrayBuffer),
     mimeType: response.headers?.get?.('content-type') || '',
@@ -214,6 +226,8 @@ async function downloadImageUrl(url, fetchImpl, timeoutMs) {
 }
 
 async function callImageProvider(provider, prompt, options = {}) {
+  const operationEpoch = getAIAgentRuntimeEpoch();
+  assertAIAgentEnabled({ epoch: operationEpoch });
   const fetchImpl = options.fetchImpl || fetch;
   const timeoutMs = options.timeoutMs ?? DEFAULT_IMAGE_TIMEOUT_MS;
   const attemptsPerKey = Math.max(1, Math.min(5, Number(options.attemptsPerKey || 3) || 3));
@@ -234,6 +248,7 @@ async function callImageProvider(provider, prompt, options = {}) {
 
     for (let providerAttempt = 0; providerAttempt < attemptsPerKey; providerAttempt += 1) {
       try {
+        assertAIAgentEnabled({ epoch: operationEpoch });
         const response = await fetchImpl(normalizeImageEndpoint(provider.base_url), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiKey}` },
@@ -244,27 +259,31 @@ async function callImageProvider(provider, prompt, options = {}) {
             return_base64: true,
             extra_body: { response_format: 'b64_json' },
           }),
-          signal: AbortSignal.timeout(timeoutMs),
+          signal: createAIAgentRequestSignal(timeoutMs, { epoch: operationEpoch }),
         });
+        assertAIAgentEnabled({ epoch: operationEpoch });
 
         if (!response.ok) {
           const errorText = await response.text();
+          assertAIAgentEnabled({ epoch: operationEpoch });
           let errorMessage = errorText;
           try { errorMessage = JSON.parse(errorText).error?.message || errorText; } catch {}
           throw new Error(`Image API error (${response.status}): ${errorMessage}`);
         }
 
         const data = await response.json();
+        assertAIAgentEnabled({ epoch: operationEpoch });
         const parsed = parseImageData(data);
         let buffer = parsed.buffer;
         let sourceUrl = parsed.url || null;
         let mimeType = '';
         if (parsed.type === 'url') {
-          const downloaded = await downloadImageUrl(parsed.url, fetchImpl, timeoutMs);
+          const downloaded = await downloadImageUrl(parsed.url, fetchImpl, timeoutMs, { epoch: operationEpoch });
           buffer = downloaded.buffer;
           mimeType = downloaded.mimeType;
         }
 
+        assertAIAgentEnabled({ epoch: operationEpoch });
         return {
           buffer,
           mimeType,
@@ -275,6 +294,8 @@ async function callImageProvider(provider, prompt, options = {}) {
           model,
         };
       } catch (err) {
+        try { assertAIAgentEnabled({ epoch: operationEpoch }); } catch (controlErr) { throw controlErr; }
+        if (isAIAgentDisabledError(err)) throw err;
         lastError = err;
         const retryable = ['server', 'network', 'rate_limit'].includes(classifyImageProviderError(err));
         if (!retryable || providerAttempt >= attemptsPerKey - 1) break;
@@ -534,7 +555,8 @@ async function planArticleImage(article, options = {}) {
       },
     ], { taskType: 'image_planning', maxTokens: 1000, temperature: 0.35, moa: false });
     return normalizeImagePlan(data, article);
-  } catch {
+  } catch (err) {
+    if (isAIAgentDisabledError(err)) throw err;
     return fallbackImagePlan(article);
   }
 }
@@ -1095,6 +1117,7 @@ async function reviewArticleImage({ filePath, prompt, article }, options = {}) {
   try {
     return normalizeSemanticImageReview(await reviewImageWithAI({ filePath, prompt, article }, options), technicalReview);
   } catch (err) {
+    if (isAIAgentDisabledError(err)) throw err;
     return {
       ...technicalReview,
       reason: `technical_review_passed; semantic_review_unavailable:${String(err?.message || err || '').slice(0, 160)}`,
@@ -1150,6 +1173,7 @@ async function generateImageWithProviders(prompt, options = {}) {
       markImageProviderSuccess(provider, result);
       return result;
     } catch (err) {
+      if (isAIAgentDisabledError(err)) throw err;
       lastError = err;
       if (!options.providers) db.incrementImageProviderUsage(provider.id, false);
       const errorType = markImageProviderFailure(provider, err);
@@ -1162,11 +1186,14 @@ async function generateImageWithProviders(prompt, options = {}) {
 
 async function testImageProvider(provider, options = {}) {
   try {
+    assertAIAgentEnabled();
+    const operationEpoch = getAIAgentRuntimeEpoch();
     const result = await callImageProvider(
       provider,
       'A simple polished abstract editorial cover image, clean composition, soft light, no text, no logo, no watermark.',
       { ...options, first: true, size: options.size || DEFAULT_IMAGE_SIZE },
     );
+    assertAIAgentEnabled({ epoch: operationEpoch });
     const dimensions = readImageDimensions(result.buffer);
     if (result.buffer.length < MIN_IMAGE_BYTES) {
       return { success: false, provider: provider.name, model: result.model, error: '生成图片体积过小' };
@@ -1188,6 +1215,8 @@ async function testImageProvider(provider, options = {}) {
 }
 
 async function generateArticleImage(article, options = {}) {
+  assertAIAgentEnabled();
+  const operationEpoch = getAIAgentRuntimeEpoch();
   const db = require('../db/database');
   const config = options.config || require('../config').getConfig();
   const providers = options.providers || db.getImageProviders();
@@ -1195,19 +1224,34 @@ async function generateArticleImage(article, options = {}) {
   if (!decision.ok) return { skipped: true, reason: decision.reason };
 
   const plan = await planArticleImage(article, options);
+  assertAIAgentEnabled({ epoch: operationEpoch });
   if (!plan.needed) return { skipped: true, reason: plan.reason || 'planner_skipped', plan };
 
   const maxAttempts = Math.max(1, Math.min(3, Number(options.maxImageAttempts || 3) || 3));
   let lastFailure = null;
 
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    assertAIAgentEnabled({ epoch: operationEpoch });
     const attemptPlan = {
       ...plan,
       prompt: attempt === 1 ? plan.prompt : buildRetryArticleImagePrompt(article, plan.prompt, lastFailure?.review || {}, attempt),
     };
     const imageResult = await generateImageWithProviders(attemptPlan.prompt, options);
+    assertAIAgentEnabled({ epoch: operationEpoch });
     const saved = saveGeneratedArticleImage(article, imageResult, options);
-    const review = await reviewArticleImage({ filePath: saved.filePath, prompt: attemptPlan.prompt, article }, options);
+    let review;
+    try {
+      review = await reviewArticleImage({ filePath: saved.filePath, prompt: attemptPlan.prompt, article }, options);
+      assertAIAgentEnabled({ epoch: operationEpoch });
+    } catch (err) {
+      if (isAIAgentDisabledError(err)) {
+        try { fs.unlinkSync(saved.filePath); } catch {}
+        if (saved.thumbnailPath) {
+          try { fs.unlinkSync(publicImageFilePath(saved.thumbnailPath, options)); } catch {}
+        }
+      }
+      throw err;
+    }
     if (review.status === 'pass') {
       return {
         skipped: false,
