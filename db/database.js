@@ -66,6 +66,7 @@ const DEFAULT_DATA = {
     site_direction: '',
     site_language: 'zh-CN',
     site_url: 'http://localhost:3000',
+    ai_agent_enabled: '1',
     ai_loop_enabled: '0',
     moa_enabled: '0',
     image_generation_enabled: '0',

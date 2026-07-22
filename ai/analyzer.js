@@ -5,8 +5,11 @@ const { callAIForJSON } = require('./client');
 const { getAnalyzerPrompt } = require('./prompts');
 const { getAnalyticsSummary, getCategories, getPublishedPages, insertPage, updatePage } = require('../db/database');
 const { slugify } = require('./utils');
+const { assertAIAgentEnabled, getAIAgentRuntimeEpoch } = require('./agent-control');
 
 async function analyzeAndAdapt() {
+  const operationEpoch = getAIAgentRuntimeEpoch();
+  assertAIAgentEnabled({ epoch: operationEpoch });
   const analyticsSummary = getAnalyticsSummary(30);
   const categories = getCategories();
   const recentArticles = getPublishedPages(20);
@@ -16,6 +19,7 @@ async function analyzeAndAdapt() {
     taskType: 'analyze',
     maxTokens: 4096,
   });
+  assertAIAgentEnabled({ epoch: operationEpoch });
 
   const actions = [];
 
@@ -32,6 +36,7 @@ async function analyzeAndAdapt() {
         if (cat) categoryId = cat.id;
       }
 
+      assertAIAgentEnabled({ epoch: operationEpoch });
       insertPage({
         slug,
         title: gap.topic,

@@ -6,8 +6,11 @@ const { getUserTesterPrompt } = require('./prompts');
 const { getPublishedPages, getCategories, logAgent } = require('../db/database');
 const { getSiteConfig } = require('../config');
 const { withAgentLogContext } = require('./agent-log-context');
+const { assertAIAgentEnabled, getAIAgentRuntimeEpoch } = require('./agent-control');
 
 async function runUserTester() {
+  const operationEpoch = getAIAgentRuntimeEpoch();
+  assertAIAgentEnabled({ epoch: operationEpoch });
   const pages = getPublishedPages(50);
   const categories = getCategories();
   const siteConfig = getSiteConfig();
@@ -20,6 +23,7 @@ async function runUserTester() {
     maxTokens: 8192,
     temperature: 0.5,
   }));
+  assertAIAgentEnabled({ epoch: operationEpoch });
   const aiMeta = { provider, model };
 
   const scores = data.overall_score || {};

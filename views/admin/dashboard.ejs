@@ -3,22 +3,30 @@
   <%
     var config = typeof getConfig === 'function' ? getConfig() : {};
     var hasProviders = typeof stats !== 'undefined' && stats.activeProviders > 0;
+    var agentMasterEnabled = typeof agentEnabled !== 'undefined'
+      ? !!agentEnabled
+      : (typeof aiAgentEnabled !== 'undefined' ? !!aiAgentEnabled : config.ai_agent_enabled !== '0');
     var loopEnabled = config.ai_loop_enabled === '1';
+    var runtimeStatus = typeof automationRuntimeStatus !== 'undefined' ? automationRuntimeStatus : null;
+    var automationActive = agentMasterEnabled && loopEnabled && (runtimeStatus && typeof runtimeStatus.active === 'boolean' ? runtimeStatus.active : true);
     var brief = typeof activityBrief !== 'undefined' ? activityBrief : null;
     var roleNames = {site_manager:'站长',planner:'规划师',news_collector:'新闻采集员',writer:'写手',reviewer:'内容审核员',editor:'编辑',image_designer:'配图设计师',image_reviewer:'配图审核员',seo_expert:'SEO 专家',user_tester:'用户测评员',analyzer:'数据分析师',technician:'技术员',model_ranker:'模型排行员',polisher:'润色师'};
     roleNames = typeof agentRoleNames !== 'undefined' ? agentRoleNames : roleNames;
     var allRoles = typeof agentRoles !== 'undefined' ? agentRoles : Object.keys(roleNames);
     var statusList = allRoles.map(function(role) {
+      if (!agentMasterEnabled) {
+        return { role: role, name: roleNames[role] || role, status: 'disabled', dotClass: 'dot-gray', statusLabel: '已停止', text: 'AI Agent 总开关已关闭' };
+      }
       var s = agentStatuses[role] || { status: 'idle', dotClass: 'dot-gray', displayText: '空闲', statusLabel: '空闲' };
       return { role: role, name: roleNames[role] || role, status: s.status || 'idle', dotClass: s.dotClass || 'dot-gray', statusLabel: s.statusLabel || '空闲', text: s.displayText || s.current_task || '空闲' };
     });
     var workingCount = statusList.filter(function(item) { return item.status === 'working'; }).length;
     var attentionCount = statusList.filter(function(item) { return item.status === 'error' || item.status === 'quality_hold'; }).length;
-    var idleCount = statusList.filter(function(item) { return item.status === 'idle'; }).length;
+    var idleCount = statusList.filter(function(item) { return item.status === 'idle' || item.status === 'disabled'; }).length;
     var latestLog = agentLogs && agentLogs.length ? agentLogs[0] : null;
-    var heroTone = !hasProviders ? 'warning' : outage && outage.active ? 'danger' : loopEnabled ? 'success' : 'muted';
-    var heroTitle = !hasProviders ? '等待配置 AI 提供商' : outage && outage.active ? 'AI 提供商故障中' : loopEnabled ? 'AI 自治运行中' : '自动循环已暂停';
-    var heroText = !hasProviders ? '添加可用模型后，系统才能开始自治采集、写作、审核和发布。' : outage && outage.active ? '系统会继续自动检测，恢复后补充内容。' : loopEnabled ? '系统正在按计划自动采集、写作、审核、发布和自我检查。' : '当前不会自动执行循环任务，可手动触发单项任务或重新开启。';
+    var heroTone = !agentMasterEnabled ? 'readonly' : !hasProviders ? 'warning' : outage && outage.active ? 'danger' : automationActive ? 'success' : 'muted';
+    var heroTitle = !agentMasterEnabled ? 'AI Agent 已完全停止' : !hasProviders ? '等待配置 AI 提供商' : outage && outage.active ? 'AI 提供商故障中' : automationActive ? 'AI 自治运行中' : loopEnabled ? '自动循环等待恢复' : '自动循环已暂停';
+    var heroText = !agentMasterEnabled ? '网站处于只读浏览模式：前台内容仍可访问，但所有自动任务、手动 AI 操作和模型请求均已阻止。' : !hasProviders ? '添加可用模型后，系统才能开始自治采集、写作、审核和发布。' : outage && outage.active ? '系统会继续自动检测，恢复后补充内容。' : automationActive ? '系统正在按计划自动采集、写作、审核、发布和自我检查。' : loopEnabled ? '自动循环配置已开启，但当前调度器尚未运行；系统会在运行条件恢复后自动同步。' : '当前不会自动执行循环任务；AI Agent 总开关仍开启，可手动触发单项任务。';
   %>
 
   <div class="page-header-bar dashboard-header">
@@ -30,11 +38,11 @@
       <% if (hasProviders) { %>
         <form method="POST" action="/admin/cold-start">
           <input type="hidden" name="csrf_token" value="<%= csrfToken %>">
-          <button type="submit" class="btn btn-primary" onclick="return confirm('将调用 AI 生成初始内容，确认？')">冷启动</button>
+          <button type="submit" class="btn btn-primary" <%= agentMasterEnabled ? '' : 'disabled' %> title="<%= agentMasterEnabled ? '调用 AI 生成初始内容' : 'AI Agent 总开关已关闭' %>" onclick="return confirm('将调用 AI 生成初始内容，确认？')">冷启动</button>
         </form>
         <form method="POST" action="/admin/clear-content">
           <input type="hidden" name="csrf_token" value="<%= csrfToken %>">
-          <button type="submit" class="btn btn-outline" onclick="return confirm('将清除所有文章、栏目，然后重新生成。确认？')">清除重新规划</button>
+          <button type="submit" class="btn btn-outline" <%= agentMasterEnabled ? '' : 'disabled' %> title="<%= agentMasterEnabled ? '清除内容并调用 AI 重新规划' : 'AI Agent 总开关已关闭' %>" onclick="return confirm('将清除所有文章、栏目，然后重新生成。确认？')">清除重新规划</button>
         </form>
       <% } %>
     </div>
@@ -42,13 +50,16 @@
 
   <% if (typeof success !== 'undefined' && success) { %><div class="alert alert-success"><%= success %></div><% } %>
   <% if (typeof error !== 'undefined' && error) { %><div class="alert alert-error"><%= error %></div><% } %>
-  <% if (typeof outage !== 'undefined' && outage.active) { %>
+  <% if (!agentMasterEnabled) { %>
+    <div class="alert dashboard-readonly-alert"><strong>只读浏览模式</strong>：前台首页、文章、栏目、本地搜索、RSS、sitemap、流量统计和健康检查继续可用；后台仍可登录并重新开启 AI Agent 总开关。</div>
+  <% } %>
+  <% if (agentMasterEnabled && typeof outage !== 'undefined' && outage.active) { %>
     <div class="alert alert-warning">AI 提供商故障中，已持续 <%= outage.durationMinutes %> 分钟；系统会每 3 分钟自动检测，恢复后继续补充内容。</div>
   <% } %>
-  <% if (typeof workMode !== 'undefined' && workMode === 'rage') { %>
+  <% if (agentMasterEnabled && loopEnabled && typeof workMode !== 'undefined' && workMode === 'rage' && ((typeof rageStatus !== 'undefined' && rageStatus.active) || (runtimeStatus && runtimeStatus.rageActive))) { %>
     <div class="alert dashboard-alert-danger"><strong>狂暴模式运行中</strong>：档位 <%= (typeof rageStatus !== 'undefined' ? rageStatus.level : 3) %>，多路并发持续生成内容。<a href="/admin/settings">切换模式</a></div>
   <% } %>
-  <% if (!hasProviders) { %>
+  <% if (agentMasterEnabled && !hasProviders) { %>
     <div class="alert alert-warning">还没有可用的 AI 提供商，请先前往 <a href="/admin/providers">AI 提供商</a> 添加。</div>
   <% } %>
 
@@ -65,13 +76,27 @@
         </div>
       <% } %>
     </div>
-    <div class="dashboard-hero-control">
-      <span>自动循环</span>
-      <strong class="<%= loopEnabled ? 'text-success' : 'text-warning' %>"><%= loopEnabled ? '已开启' : '已关闭' %></strong>
-      <form method="POST" action="/admin/toggle-loop">
-        <input type="hidden" name="csrf_token" value="<%= csrfToken %>">
-        <button type="submit" class="btn <%= loopEnabled ? 'btn-success' : 'btn-warning' %>"><%= loopEnabled ? '保持运行' : '开启循环' %></button>
-      </form>
+    <div class="dashboard-hero-controls">
+      <div class="dashboard-switch-card dashboard-master-switch">
+        <span>AI Agent 总开关</span>
+        <strong class="<%= agentMasterEnabled ? 'text-success' : 'text-warning' %>"><%= agentMasterEnabled ? '已开启' : '已关闭' %></strong>
+        <p>最高优先级控制。关闭后停止自动与手动 AI 工作，仅保留网站浏览功能。</p>
+        <form method="POST" action="/admin/ai-agent-control">
+          <input type="hidden" name="csrf_token" value="<%= csrfToken %>">
+          <input type="hidden" name="enabled" value="<%= agentMasterEnabled ? '0' : '1' %>">
+          <button type="submit" class="btn <%= agentMasterEnabled ? 'btn-warning' : 'btn-success' %>" <% if (agentMasterEnabled) { %>onclick="return confirm('关闭后会立即停止所有自动任务、手动 AI 操作和运行中的模型请求。确认关闭？')"<% } %>><%= agentMasterEnabled ? '关闭 AI Agent' : '开启 AI Agent' %></button>
+        </form>
+      </div>
+      <div class="dashboard-switch-card dashboard-loop-switch <%= agentMasterEnabled ? '' : 'is-disabled' %>">
+        <span>自动循环</span>
+        <strong class="<%= loopEnabled && agentMasterEnabled ? 'text-success' : 'text-warning' %>"><%= !agentMasterEnabled && loopEnabled ? '配置已开启（等待总开关）' : loopEnabled ? '已开启' : '已关闭' %></strong>
+        <p>控制定时任务、启动补写、Provider 恢复补偿和狂暴模式。关闭后仍可手动调用 AI。</p>
+        <form method="POST" action="/admin/toggle-loop">
+          <input type="hidden" name="csrf_token" value="<%= csrfToken %>">
+          <input type="hidden" name="enabled" value="<%= loopEnabled ? '0' : '1' %>">
+          <button type="submit" class="btn <%= loopEnabled ? 'btn-outline' : 'btn-primary' %>" <%= agentMasterEnabled ? '' : 'disabled' %> title="<%= agentMasterEnabled ? (loopEnabled ? '停止所有自动 AI 调度，保留手动 AI 操作' : '按已保存的工作模式启动自动调度') : '请先开启 AI Agent 总开关' %>"><%= loopEnabled ? '关闭自动循环' : '开启自动循环' %></button>
+        </form>
+      </div>
     </div>
   </section>
 
@@ -139,7 +164,7 @@
       </section>
       <% } %>
 
-      <% if (typeof autonomyPlan !== 'undefined' && autonomyPlan.actions && autonomyPlan.actions.length > 0) { %>
+      <% if (agentMasterEnabled && typeof autonomyPlan !== 'undefined' && autonomyPlan.actions && autonomyPlan.actions.length > 0) { %>
       <section class="admin-panel dashboard-section autonomy-panel">
         <div class="panel-title-row">
           <div>
@@ -206,30 +231,30 @@
         <div class="panel-title-row">
           <div>
             <h2>手动触发</h2>
-            <p class="panel-subtle">偶尔需要人工介入时使用。</p>
+            <p class="panel-subtle"><%= agentMasterEnabled ? '偶尔需要人工介入时使用。' : 'AI Agent 总开关已关闭，所有手动 AI 操作已禁用。' %></p>
           </div>
         </div>
         <div class="dashboard-trigger-grid">
           <form method="POST" action="/admin/trigger/news_collector">
-            <input type="hidden" name="csrf_token" value="<%= csrfToken %>"><button class="btn btn-outline">采集资讯</button>
+            <input type="hidden" name="csrf_token" value="<%= csrfToken %>"><button class="btn btn-outline" <%= agentMasterEnabled ? '' : 'disabled' %> title="<%= agentMasterEnabled ? '手动采集资讯' : 'AI Agent 总开关已关闭' %>">采集资讯</button>
           </form>
           <form method="POST" action="/admin/trigger/plan_structure">
-            <input type="hidden" name="csrf_token" value="<%= csrfToken %>"><button class="btn btn-outline">规划结构</button>
+            <input type="hidden" name="csrf_token" value="<%= csrfToken %>"><button class="btn btn-outline" <%= agentMasterEnabled ? '' : 'disabled' %> title="<%= agentMasterEnabled ? '手动规划结构' : 'AI Agent 总开关已关闭' %>">规划结构</button>
           </form>
           <form method="POST" action="/admin/trigger/generate_content">
-            <input type="hidden" name="csrf_token" value="<%= csrfToken %>"><button class="btn btn-outline">生成文章</button>
+            <input type="hidden" name="csrf_token" value="<%= csrfToken %>"><button class="btn btn-outline" <%= agentMasterEnabled ? '' : 'disabled' %> title="<%= agentMasterEnabled ? '手动生成文章' : 'AI Agent 总开关已关闭' %>">生成文章</button>
           </form>
           <form method="POST" action="/admin/trigger/seo_update">
-            <input type="hidden" name="csrf_token" value="<%= csrfToken %>"><button class="btn btn-outline">SEO 更新</button>
+            <input type="hidden" name="csrf_token" value="<%= csrfToken %>"><button class="btn btn-outline" <%= agentMasterEnabled ? '' : 'disabled' %> title="<%= agentMasterEnabled ? '手动执行 SEO 更新' : 'AI Agent 总开关已关闭' %>">SEO 更新</button>
           </form>
           <form method="POST" action="/admin/trigger/seo_expert_audit">
-            <input type="hidden" name="csrf_token" value="<%= csrfToken %>"><button class="btn btn-outline">SEO 审计</button>
+            <input type="hidden" name="csrf_token" value="<%= csrfToken %>"><button class="btn btn-outline" <%= agentMasterEnabled ? '' : 'disabled' %> title="<%= agentMasterEnabled ? '手动执行 SEO 审计' : 'AI Agent 总开关已关闭' %>">SEO 审计</button>
           </form>
           <form method="POST" action="/admin/trigger/analyze">
-            <input type="hidden" name="csrf_token" value="<%= csrfToken %>"><button class="btn btn-outline">数据分析</button>
+            <input type="hidden" name="csrf_token" value="<%= csrfToken %>"><button class="btn btn-outline" <%= agentMasterEnabled ? '' : 'disabled' %> title="<%= agentMasterEnabled ? '手动执行数据分析' : 'AI Agent 总开关已关闭' %>">数据分析</button>
           </form>
           <form method="POST" action="/admin/trigger/user_test">
-            <input type="hidden" name="csrf_token" value="<%= csrfToken %>"><button class="btn btn-outline">用户测评</button>
+            <input type="hidden" name="csrf_token" value="<%= csrfToken %>"><button class="btn btn-outline" <%= agentMasterEnabled ? '' : 'disabled' %> title="<%= agentMasterEnabled ? '手动执行用户测评' : 'AI Agent 总开关已关闭' %>">用户测评</button>
           </form>
         </div>
       </section>
@@ -245,7 +270,7 @@
         <div class="dashboard-agent-strip">
           <span><strong><%= workingCount %></strong> 工作中</span>
           <span><strong><%= attentionCount %></strong> 需关注</span>
-          <span><strong><%= idleCount %></strong> 空闲</span>
+          <span><strong><%= idleCount %></strong> <%= agentMasterEnabled ? '空闲' : '已停止' %></span>
         </div>
         <div class="dashboard-agent-list">
           <% statusList.forEach(function(item) { %>

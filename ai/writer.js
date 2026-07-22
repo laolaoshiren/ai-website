@@ -9,6 +9,11 @@ const { createDOMPurify } = require('./utils');
 const { searchWeb } = require('./search');
 const { humanizeArticleDraft } = require('./humanized-writing');
 const { withAgentLogContext } = require('./agent-log-context');
+const {
+  assertAIAgentEnabled,
+  isAIAgentDisabledError,
+  getAIAgentRuntimeEpoch,
+} = require('./agent-control');
 
 function normalizeGeneratedData(data, fallback = {}) {
   return {
@@ -161,6 +166,8 @@ function logArticleImageOutcome(logAgent, article = {}, imageResult = {}, fallba
 }
 
 async function generateArticle(page) {
+  const operationEpoch = getAIAgentRuntimeEpoch();
+  assertAIAgentEnabled({ epoch: operationEpoch });
   const { getPublishedPages, updatePage, getPageById, getCategories, getImageProviders, logAgent, retryTimeAfterAttempts } = require('../db/database');
 
   let category = null;
@@ -178,14 +185,17 @@ async function generateArticle(page) {
     const searchQuery = page.title + ' ' + (keywords.slice(0, 2).join(' '));
     logAgent('writer', '搜索资讯', 'running', `搜索: ${searchQuery}`);
     searchResults = await searchWeb(searchQuery, 5);
+    assertAIAgentEnabled({ epoch: operationEpoch });
     if (searchResults.length > 0) {
       logAgent('writer', '搜索资讯', 'success', `找到 ${searchResults.length} 条相关资讯`);
     }
   } catch (err) {
+    if (isAIAgentDisabledError(err)) throw err;
     logAgent('writer', '搜索资讯', 'failed', err.message);
   }
 
   // 生成文章
+  assertAIAgentEnabled({ epoch: operationEpoch });
   const messages = getWriterPrompt(page.title, category, keywords, page.summary, existingArticles, searchResults, {
     qualityRetryGuidance: buildQualityRetryGuidance(page),
   });
@@ -194,6 +204,7 @@ async function generateArticle(page) {
     maxTokens: 8192,
     temperature: 0.75,
   });
+  assertAIAgentEnabled({ epoch: operationEpoch });
   const { data, model, tokensUsed, provider } = aiResult;
   const aiMeta = buildAIMeta(aiResult);
 
@@ -205,6 +216,7 @@ async function generateArticle(page) {
     searchResults,
     creatorModel: model,
   });
+  assertAIAgentEnabled({ epoch: operationEpoch });
   const finalData = prepared.article;
   const reviewerLogMeta = buildReviewerLogMeta(prepared.meta);
   if (prepared.meta.style_status === 'rewritten') {
@@ -223,6 +235,7 @@ async function generateArticle(page) {
   let imageResult = null;
   if (prepared.publishable) {
     try {
+      assertAIAgentEnabled({ epoch: operationEpoch });
       const { getConfig } = require('../config');
       const { shouldAttemptArticleImage, generateArticleImage } = require('./article-image');
       const imageArticle = {
@@ -240,15 +253,18 @@ async function generateArticle(page) {
       if (imageDecision.ok) {
         const imageLogId = logAgent('image_designer', '生成文章配图', 'running', `配图: ${imageArticle.title}`, { provider: '', model: '', ai_mode: '' });
         imageResult = await withAgentLogContext(imageLogId, () => generateArticleImage(imageArticle, { config, publicationPriority: true, creatorModel: model }));
+        assertAIAgentEnabled({ epoch: operationEpoch });
         logArticleImageOutcome(logAgent, imageArticle, imageResult);
       }
     } catch (err) {
+      if (isAIAgentDisabledError(err)) throw err;
       logAgent('image_designer', '生成文章配图', 'failed', `跳过配图: ${(finalData.title || page.title)} - ${err.message}`);
     }
   }
   const imageUpdates = buildArticleImageUpdates(imageResult);
 
   const now = new Date().toLocaleString('sv-SE', { timeZone: 'Asia/Shanghai' }).replace('T', ' ');
+  assertAIAgentEnabled({ epoch: operationEpoch });
   updatePage(page.id, {
     title: finalData.title || page.title,
     summary: finalData.summary || page.summary,

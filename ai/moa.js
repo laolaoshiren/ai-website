@@ -76,11 +76,14 @@ async function runMoA(messages = [], options = {}, deps = {}) {
           tokensUsed: result.tokensUsed || 0,
         };
       } catch (err) {
-        if (deps.onFailure) deps.onFailure(provider, err);
+        if (!deps.isCancellation?.(err) && deps.onFailure) deps.onFailure(provider, err);
         throw err;
       }
     })
   );
+
+  const cancelled = settled.find((item) => item.status === 'rejected' && deps.isCancellation?.(item.reason));
+  if (cancelled) throw cancelled.reason;
 
   const candidates = settled
     .filter((item) => item.status === 'fulfilled' && String(item.value.content || '').trim())

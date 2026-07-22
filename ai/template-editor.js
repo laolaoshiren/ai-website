@@ -8,6 +8,7 @@ const { callAIForJSON } = require('./client');
 const { getTemplateEditorPrompt } = require('./prompts');
 const { saveTemplateHistory, getLatestTemplateHistory } = require('../db/database');
 const { getAnalyticsSummary } = require('../db/database');
+const { assertAIAgentEnabled, getAIAgentRuntimeEpoch } = require('./agent-control');
 
 // 允许 AI 修改的目录
 const ALLOWED_PATHS = [
@@ -23,6 +24,8 @@ function isPathAllowed(filePath) {
 }
 
 async function editTemplate(templatePath, designGoal) {
+  const operationEpoch = getAIAgentRuntimeEpoch();
+  assertAIAgentEnabled({ epoch: operationEpoch });
   const fullPath = path.resolve(templatePath);
 
   // 安全检查
@@ -46,6 +49,7 @@ async function editTemplate(templatePath, designGoal) {
     maxTokens: 8192,
     temperature: 0.5,
   });
+  assertAIAgentEnabled({ epoch: operationEpoch });
 
   const newContent = data.new_content;
   if (!newContent) throw new Error('AI 未返回新的模板内容');
@@ -58,6 +62,7 @@ async function editTemplate(templatePath, designGoal) {
   }
 
   // 写入文件
+  assertAIAgentEnabled({ epoch: operationEpoch });
   fs.writeFileSync(fullPath, newContent, 'utf8');
 
   // 记录变更

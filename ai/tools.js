@@ -4,6 +4,7 @@
  */
 const https = require('https');
 const http = require('http');
+const { assertAIAgentEnabled, createAIAgentRequestSignal, getAIAgentRuntimeEpoch } = require('./agent-control');
 
 // ============ 工具注册表 ============
 const tools = {};
@@ -20,8 +21,12 @@ function getToolDefinitions() {
 }
 
 async function executeTool(name, args) {
+  const operationEpoch = getAIAgentRuntimeEpoch();
+  assertAIAgentEnabled({ epoch: operationEpoch });
   if (!tools[name]) throw new Error(`未知工具: ${name}`);
-  return await tools[name].handler(args);
+  const result = await tools[name].handler(args);
+  assertAIAgentEnabled({ epoch: operationEpoch });
+  return result;
 }
 
 // ============ 内置工具 ============
@@ -163,10 +168,12 @@ ${Object.values(tools).map(t => `- **${t.name}**: ${t.description}`).join('\n')}
 
 // ============ 辅助函数 ============
 function fetchUrl(url, timeout = 10000) {
+  assertAIAgentEnabled();
   return new Promise((resolve, reject) => {
     const mod = url.startsWith('https') ? https : http;
     const req = mod.get(url, {
-      headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' }
+      headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' },
+      signal: createAIAgentRequestSignal(timeout),
     }, (res) => {
       if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
         fetchUrl(res.headers.location, timeout).then(resolve).catch(reject);
