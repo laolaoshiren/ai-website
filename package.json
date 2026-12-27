@@ -10,15 +10,15 @@
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",
-    "dompurify": "^3.2.0",
+    "dompurify": "^3.5.2",
     "ejs": "^3.1.10",
-    "express": "^4.21.0",
+    "express": "^4.22.3",
     "helmet": "^8.2.0",
-    "jsdom": "^25.0.0",
+    "jsdom": "^31.3.0",
     "marked": "^15.0.0",
     "node-cron": "^4.5.0"
   },
   "engines": {
-    "node": ">=18.0.0"
+    "node": "^22.22.2 || ^24.15.0 || >=26.0.0"
   }
 }

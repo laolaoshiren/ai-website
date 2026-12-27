@@ -196,8 +196,10 @@ ssh your-server "cd /opt/ai-website && docker compose pull && docker compose up 
 
 ### 方式三：本地开发
 
+推荐使用 Node.js 24.15 或更高的 24.x 版本，与 Docker 镜像和 CI 保持一致。也支持 Node.js 22.22.2 及以上的 22.x 版本，或 Node.js 26 及以上版本。
+
 ```bash
-npm install
+npm ci
 npm start
 # 访问 http://localhost:3000
 ```
