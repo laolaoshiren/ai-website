@@ -1,5 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { initTestDb } = require('./helpers/temp-db');
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -8,7 +9,7 @@ const db = require('../db/database');
 let snapshot;
 
 test.before(async () => {
-  await db.initDb();
+  await initTestDb();
   snapshot = JSON.parse(JSON.stringify(db.getDb()));
 });
 

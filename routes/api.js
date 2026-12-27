@@ -4,7 +4,7 @@
 const express = require('express');
 const router = express.Router();
 const crypto = require('crypto');
-const { recordAnalytics, getPageBySlug, getStats } = require('../db/database');
+const { recordAnalytics, getPageBySlug, getStats, getPersistenceStatus } = require('../db/database');
 
 // 简单限流：每 IP 每分钟最多 30 次
 const rateLimitMap = new Map();
@@ -68,13 +68,25 @@ router.post('/analytics', rateLimit, (req, res) => {
   }
 });
 
-// 健康检查
+// 探针只需要计数，不能把整篇文章或新增的内部字段带进公开接口和容器日志。
+const HEALTH_COUNTERS = [
+  'totalArticles', 'totalDrafts', 'totalPlanned', 'totalCategories', 'totalPageviews',
+  'todayPageviews', 'totalProviders', 'activeProviders', 'totalAgentLogs',
+];
 router.get('/health', (req, res) => {
-  const stats = getStats();
+  const counts = getStats();
+  const stats = {};
+  for (const key of HEALTH_COUNTERS) {
+    if (Number.isFinite(counts[key])) stats[key] = counts[key];
+  }
+  const storage = getPersistenceStatus();
+  const healthy = storage.status === 'ok';
   const { isAIAgentEnabled, isAIAgentAutomationEnabled } = require('../ai/agent-control');
+  if (!healthy) res.status(503);
   res.json({
-    status: 'ok',
+    status: healthy ? 'ok' : 'degraded',
     timestamp: new Date().toISOString(),
+    storage,
     stats,
     agent: {
       enabled: isAIAgentEnabled(),

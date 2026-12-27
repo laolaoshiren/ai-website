@@ -3,21 +3,25 @@
  * 支持多 Agent 系统、多 AI 提供商、管理日志
  *
  * 优化:
- *   - A) async mutex 并发写入保护
- *   - B) saveDb() 异步写入 (fs.promises.writeFile)
+ *   - A) 单进程内同步修改
+ *   - B) 合并异步保存、原子替换、失败退避与启动恢复
  *   - C) getCategories / getStats 缓存层 (TTL)
  *   - D) getAnalyticsSummary Map 索引优化
  *   - E) analytics 数据归档 (上限 10000, 保留最近 5000)
  *   - F) event_type 白名单校验
  */
 const path = require('path');
-const fs = require('fs');
+const { createJsonStore } = require('./json-store');
 
 const DB_PATH = path.join(__dirname, '..', 'data', 'db.json');
 let data = null;
+let store = null;
 let saveTimer = null;
+let activeSave = null;
+let dirty = false;
+let saveFailures = 0;
 
-// ============ A) 并发写入保护 (async mutex) ============
+// ============ A) 同步修改，回调内不跨 await ============
 function withLock(fn) {
   return fn();
 }
@@ -173,33 +177,49 @@ function repairProviderAutoDisables() {
   return repaired;
 }
 
-async function initDb() {
-  const dataDir = path.dirname(DB_PATH);
-  if (!fs.existsSync(dataDir)) fs.mkdirSync(dataDir, { recursive: true });
-  if (fs.existsSync(DB_PATH)) {
-    try { data = JSON.parse(fs.readFileSync(DB_PATH, 'utf8')); } catch { data = JSON.parse(JSON.stringify(DEFAULT_DATA)); }
-  } else {
-    data = JSON.parse(JSON.stringify(DEFAULT_DATA));
+async function initDb({ filePath = DB_PATH } = {}) {
+  // server 与 bootstrap 都会调用，第二次不能重新读取并覆盖待保存的修改。
+  if (data) return data;
+  store = createJsonStore(filePath, DEFAULT_DATA);
+  const loaded = store.load();
+  data = loaded.data;
+  try {
+    const repaired = repairDatabase();
+    if (loaded.needsSave || repaired) saveDb();
+    return data;
+  } catch (err) {
+    // 初始化未成功，不能让定时器或退出回调提交一半的迁移。
+    clearTimeout(saveTimer);
+    saveTimer = null;
+    data = null;
+    dirty = false;
+    throw err;
   }
+}
+
+function repairDatabase() {
   // 补充缺失字段
+  let migrated = false;
   for (const key of Object.keys(DEFAULT_DATA)) {
-    if (!(key in data)) data[key] = DEFAULT_DATA[key];
+    if (key in data) continue;
+    data[key] = structuredClone(DEFAULT_DATA[key]);
+    migrated = true;
   }
-  if (!data._counters) data._counters = DEFAULT_DATA._counters;
   for (const key of Object.keys(DEFAULT_DATA._counters)) {
-    if (!(key in data._counters)) data._counters[key] = DEFAULT_DATA._counters[key];
+    if (key in data._counters) continue;
+    data._counters[key] = DEFAULT_DATA._counters[key];
+    migrated = true;
   }
-  if (!data.admin) data.admin = { password: '', setup: false, auth_version: 0 };
-  if (!Number.isInteger(data.admin.auth_version)) data.admin.auth_version = 0;
-  if (!data.ai_providers) data.ai_providers = [];
-  if (!data.image_providers) data.image_providers = [];
-  if (!data.agent_logs) data.agent_logs = [];
-  if (!data.agent_status) data.agent_status = {};
+  if (!Number.isInteger(data.admin.auth_version)) {
+    data.admin.auth_version = 0;
+    migrated = true;
+  }
   // 初始化所有 Agent 状态（确保面板显示完整）
   const ALL_AGENTS = ['site_manager', 'planner', 'news_collector', 'writer', 'reviewer', 'editor', 'image_designer', 'image_reviewer', 'seo_expert', 'user_tester', 'analyzer', 'technician', 'model_ranker', 'polisher'];
   for (const role of ALL_AGENTS) {
     if (!data.agent_status[role]) {
       data.agent_status[role] = { status: 'idle', current_task: null, updated_at: null };
+      migrated = true;
     }
   }
 
@@ -209,37 +229,64 @@ async function initDb() {
   const repairedCategories = repairExistingPageCategories();
   const recoveredWriting = recoverExpiredWritingPages('startup');
   const repairedContent = repairPublishedContentQuality('startup');
-  if (repairedSettings + repairedSchedules + repairedProviders + repairedCategories + recoveredWriting + repairedContent > 0) saveDb();
-
-  return data;
+  return migrated || repairedSettings + repairedSchedules + repairedProviders + repairedCategories + recoveredWriting + repairedContent > 0;
 }
 
 function getDb() { if (!data) throw new Error('数据库未初始化'); return data; }
 
-// ============ B) saveDb 异步写入 ============
+// ============ B) 同一时间仅有一次后台写入，期间的修改合并到下一批 ============
 function scheduleSave() {
-  if (saveTimer) return;
-  saveTimer = setTimeout(async () => {
-    saveTimer = null;
-    _invalidateCache();  // C) 缓存失效
-    await saveDbAsync();
-  }, 1000);
+  dirty = true;
+  _invalidateCache();
+  if (saveTimer || activeSave) return;
+  const delay = Math.min(60000, 1000 * 2 ** Math.min(saveFailures, 6));
+  saveTimer = setTimeout(saveDbAsync, delay);
+  if (saveFailures) saveTimer.unref();
 }
 
-/** 异步写入（常规路径） */
+function recordSaveFailure(err) {
+  saveFailures++;
+  console.error('数据库保存失败，将自动重试', err.code || err.name);
+  scheduleSave();
+}
+
 async function saveDbAsync() {
-  if (!data) return;
+  saveTimer = null;
+  dirty = false;
+  const task = store.save(data);
+  activeSave = task;
   try {
-    await fs.promises.writeFile(DB_PATH, JSON.stringify(data, null, 2), 'utf8');
+    await task;
+    if (activeSave === task) saveFailures = 0;
   } catch (err) {
-    console.error('数据库保存失败:', err.message);
+    if (activeSave === task) recordSaveFailure(err);
+  } finally {
+    if (activeSave === task) {
+      activeSave = null;
+      if (dirty) scheduleSave();
+    }
   }
 }
 
-/** 同步写入（仅用于 process.on('exit')，exit handler 不能用 async） */
+/** 显式保存和进程退出必须同步提交，失败时让调用方知道。 */
 function saveDb() {
   if (!data) return;
-  try { fs.writeFileSync(DB_PATH, JSON.stringify(data, null, 2), 'utf8'); } catch (err) { console.error('数据库保存失败:', err.message); }
+  clearTimeout(saveTimer);
+  saveTimer = null;
+  activeSave = null;
+  _invalidateCache();
+  try {
+    store.saveSync(data);
+    dirty = false;
+    saveFailures = 0;
+  } catch (err) {
+    recordSaveFailure(err);
+    throw err;
+  }
+}
+
+function getPersistenceStatus() {
+  return { status: saveFailures ? 'retrying' : 'ok', recovered: !!store?.recovered };
 }
 
 function nextId(counter) { data._counters[counter] = (data._counters[counter] || 0) + 1; return data._counters[counter]; }
@@ -819,8 +866,10 @@ function clearAllContent() {
   });
 }
 
-// exit handler 保持同步写入（exit handler 不能用 async）
-process.on('exit', () => { try { saveDb(); } catch {} });
+process.on('exit', () => {
+  if (!dirty && !activeSave) return;
+  try { saveDb(); } catch { process.exitCode = 1; }
+});
 
 // ============ 广告管理 ============
 function getAds() { return getDb().ads || []; }
@@ -863,7 +912,7 @@ function deleteFriendLink(id) {
 }
 
 module.exports = {
-  initDb, getDb, saveDb, ensureDefaultSchedules, ensureDefaultSettings, repairProviderAutoDisables,
+  initDb, getDb, saveDb, getPersistenceStatus, ensureDefaultSchedules, ensureDefaultSettings, repairProviderAutoDisables,
   getAdmin, initializeAdminPassword, setAdminPassword,
   getAIProviders, getActiveAIProvider, addAIProvider, updateAIProvider, deleteAIProvider, incrementProviderUsage,
   getImageProviders, addImageProvider, updateImageProvider, deleteImageProvider, incrementImageProviderUsage,

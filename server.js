@@ -172,8 +172,17 @@ app.use((err, req, res, next) => {
       console.log(`\n🛑 收到 ${signal}，正在优雅关闭...`);
       try { require('./ai/agent-control').stopAIAgentRuntime(); } catch {}
       try { const { stopScheduler } = require('./scheduler'); stopScheduler(); console.log('⏰ 调度器已停止'); } catch {}
-      try { const { saveDb } = require('./db/database'); saveDb(); console.log('💾 数据库已保存'); } catch {}
-      server.close(() => { console.log('🔌 服务器已关闭'); process.exit(0); });
+      server.close(() => {
+        console.log('🔌 服务器已关闭');
+        try {
+          require('./db/database').saveDb();
+          console.log('💾 数据库已保存');
+        } catch {
+          console.error('关闭时数据库未能保存');
+          process.exit(1);
+        }
+        process.exit(0);
+      });
       setTimeout(() => { console.warn('⚠️  强制退出'); process.exit(1); }, 10000);
     };
     process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));

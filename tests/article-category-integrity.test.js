@@ -1,12 +1,13 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { initTestDb } = require('./helpers/temp-db');
 
 const db = require('../db/database');
 
 let snapshot;
 
 test.before(async () => {
-  await db.initDb();
+  await initTestDb();
   snapshot = JSON.parse(JSON.stringify(db.getDb()));
 });
 

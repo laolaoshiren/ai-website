@@ -6,11 +6,9 @@ const {
   selectCategoriesForPlanning,
   validateCategoryInput,
 } = require('../ai/category-policy');
-const { initDb } = require('../db/database');
+const { initTestDb } = require('./helpers/temp-db');
 
-test.before(async () => {
-  await initDb();
-});
+test.before(initTestDb);
 
 test('planner rejects all AI category changes after categories exist', () => {
   const existingCategories = [

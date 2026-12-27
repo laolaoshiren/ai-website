@@ -1,5 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { initTestDb } = require('./helpers/temp-db');
 
 test('ranks AI providers by health before usage count', () => {
   const { rankAIProviders } = require('../ai/client');
@@ -42,7 +43,7 @@ test('classifies provider authentication failures for automatic cooldown', () =>
 test('system provider failures cool down instead of disabling text providers', async () => {
   const db = require('../db/database');
   const { markProviderFailure, markProviderSuccess } = require('../ai/client');
-  await db.initDb();
+  await initTestDb();
   const snapshot = JSON.parse(JSON.stringify(db.getDb()));
 
   try {
@@ -111,7 +112,7 @@ test('active agent log receives provider and model as soon as an AI call starts'
   const db = require('../db/database');
   const { callProvider } = require('../ai/client');
   const { withAgentLogContext } = require('../ai/agent-log-context');
-  await db.initDb();
+  await initTestDb();
   const snapshot = JSON.parse(JSON.stringify(db.getDb()));
   const originalFetch = global.fetch;
 
