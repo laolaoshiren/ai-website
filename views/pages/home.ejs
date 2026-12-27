@@ -1,196 +1,75 @@
-<!DOCTYPE html>
-<html lang="<%= siteLanguage %>">
-<head>
-  <%- include('../partials/seo-head') %>
-  <link rel="alternate" type="application/rss+xml" title="<%= siteTitle %>" href="/rss.xml">
-  <link rel="stylesheet" href="/css/style.css?v=8">
-</head>
-<body>
-  <%- include('../partials/header') %>
-  <main class="main-content">
-
-    <section class="hero-section">
-      <div class="container">
-        <div class="hero-layout">
-          <div class="hero-copy">
-            <p class="hero-eyebrow">AI Intelligence Dispatch</p>
-            <h1 class="hero-title"><%= siteTitle %></h1>
-            <p class="hero-subtitle"><%= siteDescription %></p>
-            <div class="hero-actions">
-              <a href="#latest" class="btn btn-primary">阅读最新</a>
-              <a href="/archive" class="btn btn-secondary">浏览归档</a>
-            </div>
-            <div class="hero-stats" aria-label="站点概览">
-              <div>
-                <strong><%= typeof categories !== 'undefined' ? categories.length : 0 %></strong>
-                <span>专题栏目</span>
-              </div>
-              <div>
-                <strong><%= typeof latest !== 'undefined' ? latest.length : 0 %></strong>
-                <span>最新收录</span>
-              </div>
-              <div>
-                <strong>24h</strong>
-                <span>自动更新</span>
-              </div>
-            </div>
-          </div>
-          <div class="hero-panel" aria-label="最新趋势">
-            <div class="hero-panel-top">
-              <span>今日观察</span>
-              <strong>Live</strong>
-            </div>
-            <% if (typeof latest !== 'undefined' && latest.length > 0) { %>
-              <div class="hero-trend-list">
-                <% latest.slice(0, 3).forEach(function(article, index) { %>
-                  <a href="/article/<%= article.slug %>" class="hero-trend">
-                    <span class="trend-index">0<%= index + 1 %></span>
-                    <span class="trend-title"><%= article.title %></span>
-                  </a>
-                <% }); %>
-              </div>
-            <% } %>
-          </div>
+<%- include('../partials/reader-top') %>
+<%
+  const flow = typeof readerEdition !== 'undefined' && readerEdition === 'lumen';
+  const primary = featured[0] || latest[0];
+  const photo = primary && primary.image_review_status === 'pass' ? (primary.cover_image || primary.card_image || primary.cover_thumbnail) : '';
+  const feed = latest.filter(a => a.slug !== primary?.slug);
+  const used = new Set([primary?.slug, ...feed.map(a => a.slug)]);
+  const picks = [...featured, ...(typeof recommended !== 'undefined' ? recommended : [])]
+    .filter((a, i, all) => !used.has(a.slug) && all.findIndex(b => b.slug === a.slug) === i).slice(0, 5);
+%>
+<main id="main-content" class="shell frontpage" tabindex="-1">
+  <% if (primary) { %>
+    <section class="<%= flow ? 'lf-hero' : 'lead-default' %> lead-story" aria-label="焦点文章">
+      <a class="lead-visual" href="/article/<%= encodeURIComponent(primary.slug) %>" aria-label="<%= primary.title %>" tabindex="-1">
+        <% if (photo) { %>
+          <img src="<%= photo %>" alt="<%= primary.image_alt || '' %>" fetchpriority="high" width="800" height="450">
+        <% } else { %><%- include('../partials/abstract-art') %><% } %>
+      </a>
+      <div class="lead-content">
+        <div class="lead-kicker">
+          <span><%= primary.featured ? '精选' : '焦点' %></span>
+          <% if (primary.category_name) { %><a href="/category/<%= encodeURIComponent(primary.category_slug) %>"><%= primary.category_name %></a><% } %>
+          <time datetime="<%= String(primary.published_at || '').replace(' ', 'T') %>"><%= primary.published_at || '' %></time>
+        </div>
+        <h1><a href="/article/<%= encodeURIComponent(primary.slug) %>"><%= primary.title %></a></h1>
+        <% if (primary.summary) { %><p><%= primary.summary %></p><% } %>
+        <div class="lead-actions">
+          <a class="read-link" href="/article/<%= encodeURIComponent(primary.slug) %>">阅读全文 <%- include('../partials/icon',{name:'arrow'}) %></a>
+          <%- include('../partials/save-button',{item:primary}) %>
         </div>
       </div>
     </section>
-
-    <% if (typeof featured !== 'undefined' && featured.length > 0) { %>
-    <section class="featured-section">
-      <div class="container">
-        <div class="section-heading">
-          <span class="section-kicker">Editor's Pick</span>
-          <h2 class="section-title">精选推荐</h2>
-          <p>从技术突破、产业变化到未来趋势，优先呈现最值得追踪的 AI 议题。</p>
+    <div class="news-grid">
+      <section class="story-stream">
+        <div class="section-title"><h2>最新发布</h2><a href="/archive">全部归档 <%- include('../partials/icon',{name:'diagonal'}) %></a></div>
+        <div data-feed>
+          <% for (const article of feed) { %><%- include(flow ? '../themes/lumen-flow/partials/article-card' : '../partials/article-card', {article}) %><% } %>
         </div>
-        <div class="articles-grid featured-grid">
-          <% featured.forEach(function(article) { %>
-            <%- include('../partials/article-card', { article: article }) %>
-          <% }); %>
-        </div>
-      </div>
-    </section>
-    <% } %>
-
-    <section class="latest-section" id="latest">
-      <div class="container">
-        <div class="section-heading">
-          <span class="section-kicker">Latest</span>
-          <h2 class="section-title">最新文章</h2>
-          <p>持续跟踪人工智能领域的新模型、新应用与新生态。</p>
-        </div>
-        <% if (typeof latest !== 'undefined' && latest.length > 0) { %>
-          <div class="articles-grid" id="articles-grid">
-            <% latest.forEach(function(article) { %>
-              <%- include('../partials/article-card', { article: article }) %>
-            <% }); %>
-          </div>
-          <div id="load-more-wrap" class="load-more-wrap">
-            <button id="load-more-btn" class="btn btn-outline btn-lg" onclick="loadMore()">加载更多文章</button>
-          </div>
-        <% } else { %>
-          <div class="empty-state">
-            <div class="empty-icon">AI</div>
-            <h3>AI 正在准备内容中...</h3>
-            <p>首次启动需要几分钟来生成初始文章</p>
-            <p>请前往后台配置 AI 后点击"冷启动"</p>
-            <a href="/admin" class="btn btn-primary">前往后台</a>
-          </div>
+        <% if (typeof hasMore !== 'undefined' && hasMore) { %>
+          <button type="button" class="more-stories" data-load-more data-exclude="<%= primary.slug %>">加载更多文章</button>
+          <div role="status" class="feed-message" data-feed-status></div>
         <% } %>
-      </div>
+        <a class="archive-jump" href="/archive">按时间浏览所有文章 <%- include('../partials/icon',{name:'arrow'}) %></a>
+      </section>
+      <aside class="editorial-aside" aria-label="发现更多">
+        <% if (picks.length) { %>
+          <section>
+            <div class="section-title"><h2>推荐阅读</h2><%- include('../partials/icon',{name:'signal'}) %></div>
+            <ol class="rank-list">
+              <% picks.forEach((a, i) => { %><li>
+                <span aria-hidden="true"><%= String(i + 1).padStart(2,'0') %></span>
+                <div><h3><a href="/article/<%= encodeURIComponent(a.slug) %>"><%= a.title %></a></h3>
+                <small><%= a.category_name || '' %> · <%= a.published_at || '' %></small></div>
+              </li><% }) %>
+            </ol>
+          </section>
+        <% } %>
+        <% if (categories.length) { %>
+          <section><div class="section-title"><h2>浏览栏目</h2></div>
+            <nav class="directory" aria-label="按栏目浏览"><% categories.forEach(cat => { %>
+              <a href="/category/<%= encodeURIComponent(cat.slug) %>"><%= cat.name %><%- include('../partials/icon',{name:'diagonal'}) %></a>
+            <% }) %></nav>
+          </section>
+        <% } %>
+        <a href="/rss.xml" class="rss-link"><%- include('../partials/icon',{name:'rss'}) %>订阅更新 <%- include('../partials/icon',{name:'arrow'}) %></a>
+      </aside>
+    </div>
+  <% } else { %>
+    <section class="<%= flow ? 'lf-hero' : 'lead-default' %> empty-layout">
+      <div class="lead-visual"><%- include('../partials/abstract-art') %></div>
+      <div><h1><%= siteTitle %></h1><p><%= siteDescription %></p><p>目前还没有公开文章。</p><a class="read-link" href="/about">关于本站 <%- include('../partials/icon',{name:'arrow'}) %></a></div>
     </section>
-
-    <% if (typeof categories !== 'undefined' && categories.length > 0) { %>
-    <section class="categories-section">
-      <div class="container">
-        <div class="section-heading">
-          <span class="section-kicker">Topics</span>
-          <h2 class="section-title">栏目导航</h2>
-          <p>按主题进入 AI 前沿研究、产业动态、开发者生态与深度观察。</p>
-        </div>
-        <div class="categories-grid">
-          <% categories.forEach(function(cat, index) { %>
-            <a href="/category/<%= cat.slug %>" class="category-card">
-              <span class="category-index">0<%= index + 1 %></span>
-              <h3><%= cat.name %></h3>
-              <p><%= cat.description || '探索更多内容' %></p>
-              <span class="category-arrow">→</span>
-            </a>
-          <% }); %>
-        </div>
-      </div>
-    </section>
-    <% } %>
-
-  </main>
-  <%- include('../partials/footer') %>
-  <script src="/js/analytics.js"></script>
-  <script>
-  (function() {
-    var currentPage = 1;
-    var loading = false;
-    window.loadMore = function() {
-      function escapeHtml(str) {
-        if (!str) return '';
-        return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-      }
-      if (loading) return;
-      loading = true;
-      var btn = document.getElementById('load-more-btn');
-      btn.textContent = '加载中...';
-      btn.disabled = true;
-      currentPage++;
-      fetch('/api/more-articles?page=' + currentPage)
-        .then(function(r) { return r.json(); })
-        .then(function(data) {
-          var grid = document.getElementById('articles-grid');
-          data.articles.forEach(function(a) {
-            var publishedAt = a.published_at || '';
-            var catHtml = a.category_name ? '<a href="/category/' + a.category_slug + '" class="card-category">' + escapeHtml(a.category_name) + '</a>' : '';
-            var visualLabel = escapeHtml((a.category_name || 'AI').slice(0, 2));
-            var visualClass = a.category_slug ? ' visual-' + String(a.category_slug).replace(/[^a-zA-Z0-9-]/g, '') : '';
-            var cardImage = a.card_image || a.cover_thumbnail || a.cover_image;
-            var mediaHtml = (cardImage && a.image_review_status === 'pass')
-              ? '<a href="/article/' + a.slug + '" class="card-media"><img src="' + escapeHtml(cardImage) + '" alt="' + escapeHtml(a.title) + '" loading="lazy" decoding="async"></a>'
-              : '<a href="/article/' + a.slug + '" class="card-media card-media-fallback" aria-label="' + escapeHtml(a.title) + '"><div class="card-visual' + visualClass + '" aria-hidden="true"><span class="visual-kicker">AI Insight</span><span class="visual-mark">' + visualLabel + '</span><span class="visual-line line-a"></span><span class="visual-line line-b"></span></div></a>';
-            var html = '<article class="article-card fade-in visible">' +
-              mediaHtml +
-              '<div class="card-content">' +
-              '<div class="card-meta">' + catHtml + (publishedAt ? '<time class="card-date" datetime="' + escapeHtml(publishedAt.replace(' ', 'T')) + '">' + escapeHtml(publishedAt) + '</time>' : '') + '</div>' +
-              '<h3 class="card-title"><a href="/article/' + a.slug + '">' + escapeHtml(a.title) + '</a></h3>' +
-              (a.summary ? '<p class="card-summary">' + escapeHtml(a.summary.slice(0, 120)) + '</p>' : '') +
-              '<div class="card-footer"><div class="card-stats"><span class="stat-views">' + (a.view_count || 0) + ' 阅读</span><span class="stat-ai">AI 生成</span></div><a href="/article/' + a.slug + '" class="read-more">阅读</a></div>' +
-              '</div></article>';
-            grid.insertAdjacentHTML('beforeend', html);
-          });
-          if (!data.hasMore) {
-            document.getElementById('load-more-wrap').innerHTML = '<p class="text-muted">已显示全部文章</p>';
-          } else {
-            btn.textContent = '加载更多文章';
-            btn.disabled = false;
-          }
-          loading = false;
-        })
-        .catch(function() {
-          btn.textContent = '加载失败，点击重试';
-          btn.disabled = false;
-          loading = false;
-        });
-    };
-  })();
-  </script>
-  <script>
-  document.addEventListener('DOMContentLoaded', function() {
-    var observer = new IntersectionObserver(function(entries) {
-      entries.forEach(function(entry, i) {
-        if (entry.isIntersecting) {
-          setTimeout(function() { entry.target.classList.add('visible'); }, i * 80);
-          observer.unobserve(entry.target);
-        }
-      });
-    }, { threshold: 0.1 });
-    document.querySelectorAll('.fade-in').forEach(function(el) { observer.observe(el); });
-  });
-  </script>
-</body>
-</html>
+  <% } %>
+</main>
+<%- include('../partials/reader-end') %>

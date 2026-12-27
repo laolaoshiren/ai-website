@@ -58,9 +58,12 @@ router.get('/', (req, res) => {
   const featured = prepareArticlesForView(candidates.filter(p => p.featured).slice(0, 5));
   const latest = prepareArticlesForView(candidates.slice(0, 12));
   const categories = getCategories();
+  const selected = new Set([...featured, ...latest].map(page => page.id));
+  const recommended = candidates.slice(12, 120).filter(page => !selected.has(page.id))
+    .sort((a, b) => (b.view_count || 0) - (a.view_count || 0)).slice(0, 5);
   renderFrontendPage(res, 'home', {
     title: getConfig().site_title || 'AI 智能网站',
-    featured, latest, categories,
+    featured, latest, categories, recommended, totalArticles: candidates.length, hasMore: candidates.length > 12,
     metaDescription: getConfig().site_description,
   });
 });
@@ -69,8 +72,15 @@ router.get('/', (req, res) => {
 router.get('/api/more-articles', (req, res) => {
   const page = Math.max(1, parseInt(req.query.page) || 2);
   const limit = 12;
-  const articles = prepareArticlesForView(getPublicationCatalog().articles.slice((page - 1) * limit, page * limit));
-  const hasMore = articles.length === limit;
+  const eligible = getPublicationCatalog().articles;
+  const articles = prepareArticlesForView(eligible.slice((page - 1) * limit, page * limit));
+  const hasMore = page * limit < eligible.length;
+  if (req.query.format === 'cards') {
+    return res.render('partials/article-batch', { articles }, (error, cards) => {
+      if (error) return res.status(500).json({ error: '文章列表生成失败' });
+      res.json({ cards, hasMore, page });
+    });
+  }
   res.json({
     articles: articles.map(a => ({
       id: a.id, title: a.title, slug: a.slug,

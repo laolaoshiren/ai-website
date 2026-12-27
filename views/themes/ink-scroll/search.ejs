@@ -5,7 +5,7 @@
 </head>
 <body class="ink-body">
   <%- include('partials/header') %>
-  <main>
+  <main id="main-content" tabindex="-1">
     <%
       var safeQ = typeof q !== 'undefined' ? q : '';
       var safeArticles = typeof articles !== 'undefined' && articles ? articles : [];
@@ -52,6 +52,5 @@
     </section>
   </main>
   <%- include('partials/footer') %>
-  <script src="/js/analytics.js"></script>
 </body>
 </html>

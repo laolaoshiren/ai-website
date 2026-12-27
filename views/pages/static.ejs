@@ -1,33 +1,14 @@
-<!DOCTYPE html>
-<html lang="<%= siteLanguage %>">
-<head>
-  <%- include('../partials/seo-head') %>
-  <link rel="stylesheet" href="/css/style.css?v=8">
-</head>
-<body>
-  <%- include('../partials/header') %>
-  <main class="main-content">
-    <section class="article-header">
-      <div class="container">
-        <p class="article-kicker"><%= staticPage && staticPage.kicker ? staticPage.kicker : 'Info' %></p>
-        <h1 class="article-title"><%= staticPage && staticPage.title ? staticPage.title : title %></h1>
-        <% if (typeof metaDescription !== 'undefined' && metaDescription) { %>
-          <p class="article-summary"><%= metaDescription %></p>
-        <% } %>
-      </div>
-    </section>
-
-    <section class="article-body">
-      <div class="container">
-        <article class="article-content">
-          <% (staticPage && staticPage.sections ? staticPage.sections : []).forEach(function(section) { %>
-            <h2><%= section.heading %></h2>
-            <p><%= section.body %></p>
-          <% }); %>
-        </article>
-      </div>
-    </section>
-  </main>
-  <%- include('../partials/footer') %>
-</body>
-</html>
+<%- include('../partials/reader-top') %>
+<main id="main-content" class="shell collection-page info-page" tabindex="-1">
+  <div class="directory-head">
+    <h1><%= staticPage.title || title %></h1>
+    <% if (typeof metaDescription !== 'undefined' && metaDescription) { %><p><%= metaDescription %></p><% } %>
+  </div>
+  <article class="prose">
+    <% for (const section of staticPage.sections || []) { %>
+      <h2><%= section.heading %></h2>
+      <p><%= section.body %></p>
+    <% } %>
+  </article>
+</main>
+<%- include('../partials/reader-end') %>

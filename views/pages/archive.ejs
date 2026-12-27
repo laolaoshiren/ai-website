@@ -1,63 +1,22 @@
-<!DOCTYPE html>
-<html lang="<%= siteLanguage %>">
-<head>
-  <%- include('../partials/seo-head') %>
-  <link rel="stylesheet" href="/css/style.css?v=8">
-</head>
-<body>
-  <%- include('../partials/header') %>
-  <main class="main-content">
-
-    <section class="page-header">
-      <div class="container">
-        <span class="page-kicker">Archive</span>
-        <h1 class="page-title">文章归档</h1>
-        <p class="page-desc">
-          共 <%= totalArticles %> 篇文章，覆盖 <%= totalMonths %> 个月
-          <% if (totalArticles > 0) { %>
-            ，当前显示第 <%= startArticle %>-<%= endArticle %> 篇
-          <% } %>
-        </p>
-      </div>
+<%- include('../partials/reader-top') %>
+<main class="shell collection-page" id="main-content" tabindex="-1">
+  <div class="directory-head">
+    <h1>文章归档</h1>
+    <p>共 <%= totalArticles %> 篇文章，覆盖 <%= totalMonths %> 个月</p>
+  </div>
+  <% archive.forEach(([month, items]) => { %>
+    <section class="archive-section">
+      <h2><%= month.slice(0, 4) %> 年 <%= Number(month.slice(5, 7)) %> 月</h2>
+      <% for (const a of items) { %>
+        <div class="archive-row">
+          <time datetime="<%= String(a.published_at || '').replace(' ', 'T') %>"><%= a.published_at || '' %></time>
+          <a href="/article/<%= encodeURIComponent(a.slug) %>"><%= a.title %></a>
+          <% if (a.category_slug) { %><a class="archive-topic" href="/category/<%= encodeURIComponent(a.category_slug) %>"><%= a.category_name %></a><% } %>
+        </div>
+      <% } %>
     </section>
-
-    <section class="content-section">
-      <div class="container">
-        <% if (archive.length > 0) { %>
-          <div class="archive-timeline">
-            <% archive.forEach(function(group) { %>
-              <% var ym = group[0]; var articles = group[1]; %>
-              <div class="archive-group">
-                <h2 class="archive-month">
-                  <%= ym.slice(0, 4) %> 年 <%= parseInt(ym.slice(5, 7), 10) %> 月
-                  <small class="archive-count">(<%= articles.length %> 篇)</small>
-                </h2>
-                <ul class="archive-list">
-                  <% articles.forEach(function(a) { %>
-                    <li class="archive-item">
-                      <time class="archive-date" datetime="<%= String(a.published_at || '').replace(' ', 'T') %>"><%= a.published_at || '' %></time>
-                      <a href="/article/<%= a.slug %>" class="archive-link"><%= a.title %></a>
-                      <% if (a.category_name) { %>
-                        <span class="archive-category"><%= a.category_name %></span>
-                      <% } %>
-                    </li>
-                  <% }); %>
-                </ul>
-              </div>
-            <% }); %>
-          </div>
-        <% } else { %>
-          <div class="empty-state">
-            <p>暂无已发布的文章</p>
-          </div>
-        <% } %>
-
-        <%- include('../partials/pagination', { pagination: pagination, itemLabel: '篇', ariaLabel: '归档分页' }) %>
-      </div>
-    </section>
-
-  </main>
-  <%- include('../partials/footer') %>
-  <script src="/js/analytics.js"></script>
-</body>
-</html>
+  <% }); %>
+  <% if (!archive.length) { %><p class="quiet">还没有可浏览的文章。<a href="/">返回首页</a></p><% } %>
+  <%- include('../partials/reader-pages') %>
+</main>
+<%- include('../partials/reader-end') %>

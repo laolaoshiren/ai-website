@@ -1,0 +1,9 @@
+<% const lumen = typeof readerEdition !== 'undefined' && readerEdition === 'lumen'; %>
+<!DOCTYPE html>
+<html lang="<%= siteLanguage %>">
+<head>
+  <%- include(lumen ? '../themes/lumen-flow/partials/head' : 'head') %>
+</head>
+<body class="<%= lumen ? 'lf-body' : 'default-body' %> reader">
+  <a class="skip" href="#main-content">跳至正文</a>
+  <%- include(lumen ? '../themes/lumen-flow/partials/header' : 'header') %>

@@ -91,6 +91,18 @@ test('a valid historical short URL remains discoverable, weak content does not',
   assert.equal(evaluateArticleIndexability({ ...legacy, slug: 'normal-slug', style_status: 'blocked' }).indexable, false);
 });
 
+test('incremental cards correspond to the JSON feed and the last full batch ends pagination', async () => {
+  const first = JSON.parse(await read('/api/more-articles?page=2'));
+  const next = JSON.parse(await read('/api/more-articles?page=2&format=cards'));
+  assert.equal(next.page, 2);
+  assert.equal(next.hasMore, true);
+  assert.equal((next.cards.match(/data-save-slug=/g) || []).length, 12);
+  for (const article of first.articles) assert.ok(next.cards.includes(encodeURIComponent(article.slug)));
+  const end = JSON.parse(await read('/api/more-articles?page=3&format=cards'));
+  assert.equal(end.hasMore, false);
+  assert.equal((end.cards.match(/data-save-slug=/g) || []).length, 12);
+});
+
 test('crawler observations are aggregated without raw headers or URLs and verification stays on the homepage', async () => {
   db.setSetting('verify_google', 'demo-code');
   require('../config').refreshConfig();

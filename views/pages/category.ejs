@@ -1,59 +1,19 @@
-<!DOCTYPE html>
-<html lang="<%= siteLanguage %>">
-<head>
-  <%- include('../partials/seo-head') %>
-  <link rel="stylesheet" href="/css/style.css?v=8">
-</head>
-<body>
-  <%- include('../partials/header') %>
-  <main class="main-content">
-
-    <section class="page-header">
-      <div class="container">
-        <span class="page-kicker">Topic</span>
-        <h1 class="page-title"><%= category.name %></h1>
-        <p class="page-desc">
-          <% if (category.description) { %><%= category.description %><% } else { %>该栏目下的全部文章<% } %>
-          <% if (pagination.totalItems > 0) { %>
-            · 当前显示第 <%= pagination.startItem %>-<%= pagination.endItem %> 篇，共 <%= pagination.totalItems %> 篇
-          <% } %>
-        </p>
-      </div>
+<%- include('../partials/reader-top') %>
+<main id="main-content" tabindex="-1" class="shell directory-page">
+  <div class="directory-head">
+    <nav class="crumbs" aria-label="面包屑导航"><a href="/">首页</a><span>/</span><span>栏目</span></nav>
+    <h1><%= category.name %><small><%= pagination.totalItems %> 篇</small></h1>
+    <% if (category.description) { %><p><%= category.description %></p><% } %>
+  </div>
+  <div class="news-grid">
+    <section class="story-stream" aria-label="栏目文章">
+      <% for (const article of articles) { %><%- include('../partials/article-card', {article}) %><% } %>
+      <% if (!articles.length) { %><p class="quiet">本栏目还没有公开文章。<a href="/archive">浏览其他文章</a></p><% } %>
+      <%- include('../partials/reader-pages') %>
     </section>
-
-    <section class="content-section">
-      <div class="container">
-        <% if (articles.length > 0) { %>
-          <div class="articles-grid">
-            <% articles.forEach(function(article) { %>
-              <%- include('../partials/article-card', { article: article }) %>
-            <% }); %>
-          </div>
-          <%- include('../partials/pagination', { pagination: pagination, itemLabel: '篇', ariaLabel: category.name + '分页' }) %>
-        <% } else { %>
-          <div class="empty-state">
-            <p>该栏目暂无文章</p>
-            <p>AI 正在为这个栏目准备内容</p>
-          </div>
-        <% } %>
-      </div>
-    </section>
-
-  </main>
-  <%- include('../partials/footer') %>
-  <script src="/js/analytics.js"></script>
-  <script>
-  document.addEventListener('DOMContentLoaded', function() {
-    var observer = new IntersectionObserver(function(entries) {
-      entries.forEach(function(entry, i) {
-        if (entry.isIntersecting) {
-          setTimeout(function() { entry.target.classList.add('visible'); }, i * 80);
-          observer.unobserve(entry.target);
-        }
-      });
-    }, { threshold: 0.1 });
-    document.querySelectorAll('.fade-in').forEach(function(el) { observer.observe(el); });
-  });
-  </script>
-</body>
-</html>
+    <aside class="editorial-aside"><div class="section-title"><h2>全部栏目</h2></div>
+      <nav class="directory" aria-label="栏目列表"><% categories.forEach(cat => { %><a href="/category/<%= encodeURIComponent(cat.slug) %>" <%- category.slug === cat.slug ? 'aria-current="page"' : '' %>><%= cat.name %><%- include('../partials/icon',{name:'diagonal'}) %></a><% }) %></nav>
+    </aside>
+  </div>
+</main>
+<%- include('../partials/reader-end') %>

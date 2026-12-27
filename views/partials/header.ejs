@@ -1,36 +1,40 @@
-<header class="site-header">
-  <div class="container">
-    <div class="header-inner">
-      <a href="/" class="site-logo">
-        <span class="logo-mark">AI</span>
-        <span class="logo-text"><%= siteTitle %></span>
-      </a>
-      <nav class="main-nav" id="main-nav">
-        <a href="/" class="nav-link<%= currentPath === '/' ? ' active' : '' %>">首页</a>
-        <% var visibleNavCount = 0; %>
-        <% if (typeof categories !== 'undefined') { categories.forEach(function(cat) { %>
-          <%
-            var navLabel = cat.name || '';
-            var showInHeader = navLabel.length <= 24 && visibleNavCount < 5;
-            if (showInHeader) visibleNavCount++;
-          %>
-          <% if (showInHeader) { %>
-          <a href="/category/<%= cat.slug %>" title="<%= cat.name %>" class="nav-link<%= currentPath === '/category/' + cat.slug ? ' active' : '' %>"><%= navLabel %></a>
-          <% } %>
-        <% }); } %>
-        <a href="/archive" class="nav-link<%= currentPath === '/archive' ? ' active' : '' %>">归档</a>
-      </nav>
-      <form class="search-form" action="/search" method="GET" role="search">
-        <input type="text" name="q" placeholder="搜索文章..." class="search-input" aria-label="搜索文章">
-        <button type="submit" class="search-submit" aria-label="搜索">⌕</button>
+<%
+  const navCategories = typeof categories !== 'undefined' ? categories : [];
+  const current = typeof currentPath === 'string' ? currentPath : '/';
+%>
+<header class="masthead">
+  <div class="shell masthead-line">
+    <a class="brand" href="/" title="<%= siteTitle %>"><%- include('brand') %><span><%= siteTitle %></span></a>
+    <nav class="primary-nav" aria-label="主导航">
+      <a href="/" <%- current === '/' ? 'aria-current="page"' : '' %>>首页</a>
+      <% navCategories.slice(0, 3).forEach(cat => { %>
+        <a href="/category/<%= encodeURIComponent(cat.slug) %>" <%- current === '/category/' + encodeURIComponent(cat.slug) ? 'aria-current="page"' : '' %>><%= cat.name %></a>
+      <% }) %>
+      <% if (navCategories.length > 3) { %>
+        <details class="topic-menu">
+          <summary>全部栏目 <%- include('icon', {name:'down'}) %></summary>
+          <div class="topic-popover">
+            <% navCategories.forEach(cat => { %><a href="/category/<%= encodeURIComponent(cat.slug) %>"><%= cat.name %></a><% }) %>
+          </div>
+        </details>
+      <% } %>
+      <a href="/archive" <%- current === '/archive' ? 'aria-current="page"' : '' %>>归档</a>
+    </nav>
+    <div class="reader-actions">
+      <form class="nav-search" action="/search" method="get" role="search">
+        <button aria-label="搜索文章"><%- include('icon', {name:'search'}) %></button>
+        <input type="search" name="q" maxlength="120" placeholder="搜索文章" aria-label="搜索文章" value="<%= typeof q === 'string' ? q : '' %>">
+        <kbd>/</kbd>
       </form>
-      <div class="header-right">
-        <button class="theme-toggle" onclick="toggleTheme()" aria-label="切换主题">
-          <span class="theme-icon">◐</span>
-        </button>
-        <button class="nav-toggle" onclick="toggleNav()" aria-label="菜单"><span></span><span></span></button>
-      </div>
+      <a class="icon-button mobile-action" href="/search" aria-label="站内搜索"><%- include('icon',{name:'search'}) %></a>
+      <button class="icon-button" data-open-saved aria-label="打开收藏夹" title="我的收藏"><%- include('icon',{name:'bookmark'}) %></button>
+      <button class="icon-button mode-button" data-theme-mode-toggle aria-label="切换明暗模式" title="切换明暗模式"><%- include('icon',{name:'moon'}) %><%- include('icon',{name:'sun'}) %></button>
+      <button class="icon-button mobile-action" data-menu-toggle aria-controls="mobile-menu" aria-expanded="false" aria-label="展开导航"><%- include('icon',{name:'menu'}) %></button>
     </div>
   </div>
-  <div class="nav-overlay" id="nav-overlay" onclick="toggleNav()"></div>
+  <nav id="mobile-menu" class="shell mobile-menu" aria-label="移动端导航" hidden>
+    <a href="/">首页</a><a href="/archive">文章归档</a>
+    <% navCategories.forEach(cat => { %><a href="/category/<%= encodeURIComponent(cat.slug) %>"><%= cat.name %></a><% }) %>
+    <a href="/about">关于本站</a><a href="/rss.xml">RSS 订阅</a>
+  </nav>
 </header>

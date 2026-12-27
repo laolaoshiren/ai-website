@@ -34,84 +34,6 @@
   margin: 0 auto;
 }
 
-.ink-site-header {
-  position: sticky;
-  top: 0;
-  z-index: 10;
-  background: rgba(251, 247, 237, 0.94);
-  border-bottom: 1px solid rgba(49, 43, 33, 0.13);
-  backdrop-filter: blur(16px);
-}
-
-.ink-header-inner {
-  display: grid;
-  grid-template-columns: minmax(220px, 1fr) auto minmax(180px, 240px) 42px;
-  align-items: center;
-  gap: 24px;
-  min-height: 76px;
-}
-
-.ink-brand {
-  display: inline-flex;
-  align-items: center;
-  gap: 12px;
-  min-width: 0;
-}
-
-.ink-brand-mark {
-  display: grid;
-  width: 42px;
-  height: 42px;
-  place-items: center;
-  flex: 0 0 auto;
-  border: 1px solid #1e4d40;
-  border-radius: 50%;
-  background: #213d34;
-  color: #f8f1e2;
-  font-weight: 700;
-}
-
-.ink-brand strong,
-.ink-brand small {
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.ink-brand strong {
-  font-size: 18px;
-}
-
-.ink-brand small {
-  margin-top: 2px;
-  color: #6f685c;
-  font-size: 12px;
-}
-
-.ink-nav {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  justify-content: center;
-  min-width: 0;
-}
-
-.ink-nav a {
-  padding: 9px 12px;
-  border-radius: 999px;
-  color: #514b42;
-  font: 600 14px/1.2 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  white-space: nowrap;
-}
-
-.ink-nav a:hover,
-.ink-nav a.is-active {
-  background: #e6efe7;
-  color: #1e4d40;
-}
-
-.ink-search,
 .ink-search-panel {
   display: flex;
   align-items: center;
@@ -121,7 +43,6 @@
   overflow: hidden;
 }
 
-.ink-search input,
 .ink-search-panel input {
   width: 100%;
   min-width: 0;
@@ -132,7 +53,6 @@
   outline: 0;
 }
 
-.ink-search button,
 .ink-search-panel button {
   border: 0;
   background: #9b2f28;
@@ -143,19 +63,6 @@
   cursor: pointer;
 }
 
-.ink-mode-toggle {
-  display: inline-grid;
-  width: 42px;
-  height: 42px;
-  place-items: center;
-  border: 1px solid rgba(49, 43, 33, 0.18);
-  border-radius: 999px;
-  background: #fffdf7;
-  color: #211f1b;
-  cursor: pointer;
-  font: 900 16px/1 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-}
-
 [data-theme="dark"] .ink-body {
   background:
     linear-gradient(90deg, rgba(141, 197, 170, 0.07) 1px, transparent 1px) 0 0 / 42px 42px,
@@ -163,18 +70,11 @@
   color: #f4efe4;
 }
 
-[data-theme="dark"] .ink-site-header {
-  border-bottom-color: rgba(244, 239, 228, 0.12);
-  background: rgba(18, 24, 20, 0.94);
-}
-
-[data-theme="dark"] .ink-brand-mark,
 [data-theme="dark"] .ink-page-link.is-current {
   background: #d8b45b;
   color: #15110d;
 }
 
-[data-theme="dark"] .ink-brand small,
 [data-theme="dark"] .ink-hero-title p,
 [data-theme="dark"] .ink-page-head p,
 [data-theme="dark"] .ink-article-title p,
@@ -188,19 +88,7 @@
   color: #b8aa98;
 }
 
-[data-theme="dark"] .ink-nav a {
-  color: #d7cdbc;
-}
-
-[data-theme="dark"] .ink-nav a:hover,
-[data-theme="dark"] .ink-nav a.is-active {
-  background: rgba(216, 180, 91, 0.18);
-  color: #f6d479;
-}
-
-[data-theme="dark"] .ink-search,
 [data-theme="dark"] .ink-search-panel,
-[data-theme="dark"] .ink-mode-toggle,
 [data-theme="dark"] .ink-hero-title,
 [data-theme="dark"] .ink-index,
 [data-theme="dark"] .ink-empty,
@@ -254,10 +142,6 @@
 [data-theme="dark"] .ink-card-media,
 [data-theme="dark"] .ink-card-fallback {
   background: #22352a;
-}
-
-[data-theme="dark"] .ink-site-footer {
-  background: #0c100e;
 }
 
 .ink-manuscript {
@@ -1067,48 +951,7 @@
   font-size: 13px;
 }
 
-.ink-site-footer {
-  margin-top: 28px;
-  border-top: 1px solid rgba(49, 43, 33, 0.13);
-  background: #213d34;
-  color: #fffaf1;
-}
-
-.ink-footer-inner {
-  display: flex;
-  justify-content: space-between;
-  gap: 24px;
-  padding: 32px 0;
-}
-
-.ink-footer-inner p {
-  color: rgba(255, 250, 241, 0.74);
-}
-
-.ink-footer-links {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
-  align-content: start;
-  justify-content: end;
-}
-
-.ink-footer-links a {
-  color: rgba(255, 250, 241, 0.82);
-}
-
 @media (max-width: 960px) {
-  .ink-header-inner {
-    grid-template-columns: 1fr;
-    gap: 12px;
-    padding: 12px 0;
-  }
-
-  .ink-nav {
-    justify-content: flex-start;
-    overflow-x: auto;
-    padding-bottom: 2px;
-  }
 
   .ink-hero-grid,
   .ink-manuscript-grid,
@@ -1175,8 +1018,7 @@
     min-height: 190px;
   }
 
-  .ink-page-head-inner,
-  .ink-footer-inner {
+  .ink-page-head-inner {
     display: block;
   }
 
@@ -1196,9 +1038,5 @@
   .ink-search-panel {
     width: 100%;
     min-width: 0;
-  }
-
-  .ink-mode-toggle {
-    width: 100%;
   }
 }
