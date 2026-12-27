@@ -3,7 +3,8 @@
  */
 const express = require('express');
 const router = express.Router();
-const { getPublishedPages, getPageBySlug, getCategoryBySlug, getCategories } = require('../db/database');
+const { getCategoryBySlug, getCategories } = require('../db/database');
+const { getPublicationCatalog } = require('../utils/publication');
 const { getConfig } = require('../config');
 const { buildArchivePagination, ARCHIVE_ARTICLES_PER_PAGE } = require('./archive-pagination');
 const { buildPagination } = require('./pagination');
@@ -13,8 +14,11 @@ const { prepareArticleImageForView, prepareArticlesForView } = require('../ai/ar
 const {
   encodeSlug,
   escapeXml,
-  filterIndexableArticles,
-  evaluateArticleIndexability,
+  SITEMAP_PAGE_SIZE,
+  publicationTime,
+  normalizeSiteUrl,
+  articlePath,
+  categoryUrl,
   buildSitemapIndex,
   buildCategorySitemap,
   buildArticleSitemap,
@@ -23,15 +27,34 @@ const {
   sourceSignals,
 } = require('../utils/seo');
 
-function indexablePublishedPages(limit = 10000, categoryId = null) {
-  const config = getConfig();
-  const pages = getPublishedPages(limit, 0, categoryId);
-  return filterIndexableArticles(pages, { config });
+// 仅汇总自报的爬虫标识，不保存 IP、原始 UA 或带参数的 URL。
+router.use((req, res, next) => {
+  const match = /Googlebot|bingbot|Baiduspider|YandexBot|DuckDuckBot/i.exec(req.get('user-agent') || '');
+  if (match && ['GET', 'HEAD'].includes(req.method)) {
+    const section = req.path.startsWith('/article/') ? 'article' : req.path.startsWith('/sitemap') ? 'sitemap'
+      : req.path === '/robots.txt' ? 'robots' : 'other';
+    res.once('finish', () => require('../db/database').recordCrawl(match[0].toLowerCase(), section, res.statusCode));
+  }
+  next();
+});
+
+function pageNotFound(res) {
+  const latest = prepareArticlesForView(getPublicationCatalog().articles.slice(0, 4));
+  return renderFrontendPage(res.status(404), '404', { title: '页面未找到', latest });
+}
+
+function invalidPage(req, pagination) {
+  const page = req.query.page;
+  return page !== undefined && (typeof page !== 'string' || !/^[1-9]\d*$/.test(page) || Number(page) > pagination.totalPages);
+}
+
+function pagedPath(base, page) {
+  return page > 1 ? base + '?page=' + page : base;
 }
 
 // 首页
 router.get('/', (req, res) => {
-  const candidates = indexablePublishedPages(10000);
+  const candidates = getPublicationCatalog().articles;
   const featured = prepareArticlesForView(candidates.filter(p => p.featured).slice(0, 5));
   const latest = prepareArticlesForView(candidates.slice(0, 12));
   const categories = getCategories();
@@ -46,7 +69,7 @@ router.get('/', (req, res) => {
 router.get('/api/more-articles', (req, res) => {
   const page = Math.max(1, parseInt(req.query.page) || 2);
   const limit = 12;
-  const articles = prepareArticlesForView(indexablePublishedPages(10000).slice((page - 1) * limit, page * limit));
+  const articles = prepareArticlesForView(getPublicationCatalog().articles.slice((page - 1) * limit, page * limit));
   const hasMore = articles.length === limit;
   res.json({
     articles: articles.map(a => ({
@@ -65,33 +88,36 @@ router.get('/api/more-articles', (req, res) => {
 
 // 分类页
 router.get('/category/:slug', (req, res) => {
-  const slug = decodeURIComponent(req.params.slug);
+  const slug = req.params.slug;
   const category = getCategoryBySlug(slug);
-  if (!category) return renderFrontendPage(res.status(404), '404', { title: '栏目不存在', latest: [] });
+  if (!category) return pageNotFound(res);
   const limit = 12;
-  const allArticles = indexablePublishedPages(10000, category.id);
+  const allArticles = getPublicationCatalog().byCategory.get(category.id) || [];
   const pagination = buildPagination({
     totalItems: allArticles.length,
     requestedPage: req.query.page,
     perPage: limit,
     basePath: `/category/${encodeSlug(category.slug)}`,
   });
+  if (invalidPage(req, pagination)) return pageNotFound(res);
   const articles = prepareArticlesForView(allArticles.slice(pagination.offset, pagination.offset + pagination.perPage));
   renderFrontendPage(res, 'category', {
-    title: category.name,
+    title: category.name + (pagination.page > 1 ? ` · 第 ${pagination.page} 页` : ''),
     category, articles, pagination,
+    canonicalUrl: pagedPath(categoryUrl(getConfig().site_url, category), pagination.page),
+    metaRobots: allArticles.length ? undefined : 'noindex, follow',
     metaDescription: category.description,
   });
 });
 
 // 搜索
 router.get('/search', (req, res) => {
-  const q = (req.query.q || '').trim();
+  const q = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 120) : '';
   const page = Math.max(1, parseInt(req.query.page) || 1);
   const limit = 12;
   let results = [];
   if (q) {
-    const all = indexablePublishedPages(10000);
+    const all = getPublicationCatalog().articles;
     const qLower = q.toLowerCase();
     results = all.filter(p =>
       (p.title || '').toLowerCase().includes(qLower) ||
@@ -113,11 +139,15 @@ router.get('/search', (req, res) => {
 
 // 归档
 router.get('/archive', (req, res) => {
-  const all = indexablePublishedPages(10000);
+  const all = getPublicationCatalog().articles;
   const pagination = buildArchivePagination(all, req.query.page, {
     perPage: ARCHIVE_ARTICLES_PER_PAGE,
   });
-  renderFrontendPage(res, 'archive', { title: '文章归档', ...pagination });
+  if (invalidPage(req, pagination)) return pageNotFound(res);
+  renderFrontendPage(res, 'archive', {
+    title: '文章归档' + (pagination.page > 1 ? ` · 第 ${pagination.page} 页` : ''),
+    canonicalPath: pagedPath('/archive', pagination.page), ...pagination,
+  });
 });
 
 router.get('/about', (req, res) => {
@@ -174,10 +204,10 @@ router.get('/author/ai-editorial-team', (req, res) => {
   });
 });
 
-router.get(['/indexnow-key.txt', '/:key.txt'], (req, res, next) => {
+router.get(['/indexnow-key.txt', '/:key([a-fA-F0-9]{32,64}).txt'], (req, res, next) => {
   const db = require('../db/database');
-  const { getOrCreateIndexNowKey } = require('../utils/search-engine-submit');
-  const key = getOrCreateIndexNowKey(db);
+  const key = db.getSetting('indexnow_key');
+  if (!/^[a-f0-9]{32,64}$/i.test(key || '')) return next();
   const requestedKey = req.params.key || key;
   if (requestedKey !== key) return next();
   res.set('Content-Type', 'text/plain');
@@ -186,19 +216,12 @@ router.get(['/indexnow-key.txt', '/:key.txt'], (req, res, next) => {
 
 // 文章详情
 router.get('/article/:slug', (req, res) => {
-  let slug;
-  try { slug = decodeURIComponent(req.params.slug); } catch { return renderFrontendPage(res.status(404), '404', { title: '页面未找到', latest: [] }); }
-  const article = getPageBySlug(slug);
-  if (!article || article.status !== 'published') {
-    return renderFrontendPage(res.status(404), '404', { title: '文章不存在', latest: [] });
-  }
+  const catalog = getPublicationCatalog();
+  const article = catalog.bySlug.get(req.params.slug);
+  if (!article) return pageNotFound(res);
   const safeArticle = prepareArticleImageForView(article);
   const config = getConfig();
-  const allArticles = getPublishedPages(10000);
-  const indexability = evaluateArticleIndexability(safeArticle, { config, allArticles });
-
-  // 获取所有已发布文章，计算上下篇和相关推荐
-  const indexableArticles = filterIndexableArticles(allArticles, { config });
+  const indexableArticles = catalog.articles;
   const currentIndex = indexableArticles.findIndex(a => a.id === safeArticle.id);
   const prevArticle = currentIndex > 0 ? prepareArticleImageForView(indexableArticles[currentIndex - 1]) : null;
   const nextArticle = currentIndex >= 0 && currentIndex < indexableArticles.length - 1 ? prepareArticleImageForView(indexableArticles[currentIndex + 1]) : null;
@@ -222,46 +245,35 @@ router.get('/article/:slug', (req, res) => {
     siteUrl: config.site_url || 'http://localhost:3000',
     metaDescription: safeArticle.seo_description || safeArticle.summary,
     metaKeywords: safeArticle.seo_keywords,
-    metaRobots: indexability.indexable ? 'index, follow' : 'noindex, follow',
+    canonicalPath: articlePath(safeArticle),
     prevArticle, nextArticle, relatedArticles, topicPath, wordCount, readTime,
     articleSources: sourceSignals(safeArticle).links,
   });
 });
 
-// Sitemap index
-router.get('/sitemap.xml', (req, res) => {
-  const config = getConfig();
-  const xml = buildSitemapIndex({ siteUrl: config.site_url || 'http://localhost:3000' });
-  res.set('Content-Type', 'application/xml');
-  res.send(xml);
-});
-
-router.get('/sitemap-index.xml', (req, res) => {
-  const config = getConfig();
-  const xml = buildSitemapIndex({ siteUrl: config.site_url || 'http://localhost:3000' });
-  res.set('Content-Type', 'application/xml');
-  res.send(xml);
+// 站点地图按同一份清单分片，避免定时导出和在线接口各自截断数据。
+router.get(['/sitemap.xml', '/sitemap-index.xml'], (req, res) => {
+  const { articles, images } = getPublicationCatalog();
+  res.type('application/xml').send(buildSitemapIndex({
+    siteUrl: getConfig().site_url, articleCount: articles.length, imageCount: images.length,
+  }));
 });
 
 router.get('/sitemap-categories.xml', (req, res) => {
-  const config = getConfig();
-  const xml = buildCategorySitemap({ siteUrl: config.site_url || 'http://localhost:3000', categories: getCategories() });
-  res.set('Content-Type', 'application/xml');
-  res.send(xml);
+  const { byCategory } = getPublicationCatalog();
+  const categories = getCategories().filter(item => byCategory.has(item.id));
+  res.type('application/xml').send(buildCategorySitemap({ siteUrl: getConfig().site_url, categories }));
 });
 
-router.get('/sitemap-articles.xml', (req, res) => {
-  const config = getConfig();
-  const xml = buildArticleSitemap({ siteUrl: config.site_url || 'http://localhost:3000', articles: getPublishedPages(10000), config });
-  res.set('Content-Type', 'application/xml');
-  res.send(xml);
-});
-
-router.get('/sitemap-images.xml', (req, res) => {
-  const config = getConfig();
-  const xml = buildImageSitemap({ siteUrl: config.site_url || 'http://localhost:3000', articles: getPublishedPages(10000), config });
-  res.set('Content-Type', 'application/xml');
-  res.send(xml);
+router.get(/^\/sitemap-(articles|images)(?:-([1-9]\d*))?\.xml$/, (req, res) => {
+  const kind = req.params[0];
+  const page = Number(req.params[1] || 1);
+  const offset = (page - 1) * SITEMAP_PAGE_SIZE;
+  const entries = getPublicationCatalog()[kind];
+  if (page > 1 && offset >= entries.length) return res.sendStatus(404);
+  const eligible = entries.slice(offset, offset + SITEMAP_PAGE_SIZE);
+  const build = kind === 'images' ? buildImageSitemap : buildArticleSitemap;
+  res.type('application/xml').send(build({ siteUrl: getConfig().site_url, eligible }));
 });
 
 // Robots.txt
@@ -275,21 +287,22 @@ router.get('/robots.txt', (req, res) => {
 // RSS
 router.get('/rss.xml', (req, res) => {
   const config = getConfig();
-  const siteUrl = config.site_url || 'http://localhost:3000';
-  const pages = indexablePublishedPages(10000).slice(0, 20);
+  const siteUrl = normalizeSiteUrl(config.site_url);
+  const pages = getPublicationCatalog().articles.slice(0, 20);
 
   let xml = '<?xml version="1.0" encoding="UTF-8"?>\n';
   xml += '<rss version="2.0"><channel>\n';
   xml += `  <title>${escapeXml(config.site_title || 'AI 智能网站')}</title>\n`;
   xml += `  <link>${escapeXml(siteUrl)}</link>\n`;
   xml += `  <description>${escapeXml(config.site_description || '')}</description>\n`;
-  xml += `  <language>${config.site_language || 'zh-CN'}</language>\n`;
+  xml += `  <language>${escapeXml(config.site_language || 'zh-CN')}</language>\n`;
   for (const page of pages) {
     xml += '  <item>\n';
     xml += `    <title>${escapeXml(page.title)}</title>\n`;
-    xml += `    <link>${siteUrl}/article/${encodeSlug(page.slug)}</link>\n`;
+    const link = escapeXml(siteUrl + articlePath(page));
+    xml += `    <link>${link}</link>\n    <guid isPermaLink="true">${link}</guid>\n`;
     xml += `    <description>${escapeXml(page.summary || '')}</description>\n`;
-    xml += `    <pubDate>${page.published_at ? new Date(page.published_at).toUTCString() : ''}</pubDate>\n`;
+    xml += `    <pubDate>${page.published_at ? new Date(publicationTime(page.published_at)).toUTCString() : ''}</pubDate>\n`;
     xml += '  </item>\n';
   }
   xml += '</channel></rss>';

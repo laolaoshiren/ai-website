@@ -128,7 +128,7 @@ async function executeTask(taskType) {
 
 async function executeTaskInOperation(taskType, operationEpoch) {
   assertAIAgentEnabled({ epoch: operationEpoch });
-  const providerOptionalTasks = new Set(['model_rank_update']);
+  const providerOptionalTasks = new Set(['model_rank_update', 'seo_update', 'news_collector']);
   const providers = getAIProviders().filter(p => p.enabled);
   if (!providerOptionalTasks.has(taskType) && providers.length === 0) throw new Error('没有可用的 AI 提供商');
   const recovered = recoverExpiredWritingPages(`before-${taskType}`);
@@ -167,10 +167,10 @@ async function executeTaskInOperation(taskType, operationEpoch) {
         break;
       case 'seo_update': {
         const { updateSEO } = require('../ai/seo-agent');
-        const seoLogId = logAgent('seo_expert', 'SEO优化', 'running', '正在更新 Sitemap 和 SEO 文件...');
+        const seoLogId = logAgent('seo_expert', '收录检查', 'running', '正在核对公开文章和搜索引擎任务...');
         result = await withAgentLogContext(seoLogId, () => updateSEO());
         assertAIAgentEnabled({ epoch: operationEpoch });
-        logAgent('seo_expert', 'SEO优化', 'success', `完成: ${result.pages} 个页面`, aiMeta(result));
+        logAgent('seo_expert', '收录检查', 'success', `符合站内标准 ${result.pages} 篇，拦截 ${result.blocked} 篇`, aiMeta(result));
         break;
       }
       case 'analyze': {
@@ -397,10 +397,10 @@ async function coldStartInOperation(operationEpoch) {
   // 3. SEO
   try {
     const { updateSEO } = require('../ai/seo-agent');
-    const seoInitLogId = logAgent('seo_expert', 'SEO初始化', 'running', '正在生成 Sitemap 和 SEO 文件...');
+    const seoInitLogId = logAgent('seo_expert', 'SEO初始化', 'running', '正在检查公开页面和推送任务...');
     await withAgentLogContext(seoInitLogId, () => updateSEO());
     assertAIAgentEnabled({ epoch: operationEpoch });
-    logAgent('seo_expert', 'SEO初始化', 'success', 'Sitemap 和 SEO 文件已生成');
+    logAgent('seo_expert', 'SEO初始化', 'success', '公开文章清单已检查');
   } catch (err) {
     if (isAIAgentDisabledError(err)) throw err;
   }
@@ -433,6 +433,7 @@ let rageModeLevel = null;
 let rageCycleRunning = false;
 
 function stopScheduler() {
+  require('../utils/search-engine-submit').stopIndexQueue();
   const wasActive = schedulerActive
     || cronJobs.length > 0
     || rageModeActive
@@ -643,6 +644,7 @@ function syncAutomationRuntime() {
       stopScheduler();
       startScheduler();
     }
+    require('../utils/search-engine-submit').resumeIndexQueue();
     return getAutomationRuntimeStatus();
   } catch (err) {
     try { stopScheduler(); } catch {}

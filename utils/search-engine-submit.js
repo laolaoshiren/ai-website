@@ -2,10 +2,10 @@ const crypto = require('crypto');
 const {
   normalizeSiteUrl,
   articleUrl,
-  evaluateArticleIndexability,
 } = require('./seo');
 const {
   isAIAgentEnabled,
+  isAIAgentAutomationEnabled,
   assertAIAgentEnabled,
   isAIAgentDisabledError,
   createAIAgentRequestSignal,
@@ -14,7 +14,6 @@ const {
 
 const INDEXNOW_ENDPOINTS = [
   'https://api.indexnow.org/indexnow',
-  'https://www.bing.com/indexnow',
 ];
 
 function normalizeUrlList(urls = []) {
@@ -110,7 +109,7 @@ async function submitBaidu(urls, config = {}, options = {}) {
     try { parsed = JSON.parse(text); } catch {}
     return [{
       engine: 'baidu',
-      ok: response.ok && !parsed?.error,
+      ok: response.ok && !parsed?.error && Number(parsed?.success) > 0,
       status: response.status,
       message: parsed ? JSON.stringify(parsed).slice(0, 200) : text.slice(0, 200),
       endpoint: maskSensitiveUrl(endpoint),
@@ -128,7 +127,7 @@ async function submitUrlsToSearchEngines(urls, options = {}) {
   const config = { ...(options.config || require('../config').getConfig()) };
   if (String(config.indexing_push_enabled || '1') !== '1') return { skipped: true, reason: 'disabled', results: [] };
   config.site_url = normalizeSiteUrl(config.site_url);
-  config.indexnow_key = options.indexNowKey || getOrCreateIndexNowKey(db);
+  if (config.indexnow_enabled !== '0') config.indexnow_key = options.indexNowKey || getOrCreateIndexNowKey(db);
 
   const urlList = normalizeUrlList(urls);
   if (urlList.length === 0) return { skipped: true, reason: 'empty_urls', results: [] };
@@ -147,41 +146,140 @@ async function submitUrlsToSearchEngines(urls, options = {}) {
   };
 }
 
+// IndexNow 各参与引擎共享通知。每个目的地独立记录，部分失败只补发失败项。
+const WAITING = new Set(['pending', 'retrying']);
+let timer = null;
+let active = false;
+let nextRun = Infinity;
+
+function publicOrigin(input) {
+  try {
+    const url = new URL(input);
+    if (!/^https?:$/.test(url.protocol) || url.username || url.password || url.search || url.hash || url.pathname !== '/') return '';
+    if (!url.hostname.includes('.') || /^(?:127\.|10\.|192\.168\.|0\.)/.test(url.hostname)) return '';
+    return url.origin;
+  } catch { return ''; }
+}
+
+function destinations(config) {
+  if (config.indexing_push_enabled === '0' || !publicOrigin(config.site_url)) return [];
+  const engines = [];
+  if (config.indexnow_enabled !== '0') engines.push('indexnow');
+  if (config.baidu_push_enabled === '1' && config.baidu_push_endpoint) engines.push('baidu');
+  return engines;
+}
+
+function stopIndexQueue() {
+  if (timer) clearTimeout(timer);
+  timer = null;
+  nextRun = Infinity;
+}
+
+function scheduleDrain(delay, options) {
+  if (timer && nextRun <= Date.now() + delay) return;
+  stopIndexQueue();
+  const epoch = getAIAgentRuntimeEpoch();
+  nextRun = Date.now() + delay;
+  timer = setTimeout(async () => {
+    timer = null;
+    nextRun = Infinity;
+    try {
+      assertAIAgentEnabled({ epoch });
+      await drainIndexQueue({ ...options, epoch });
+    } catch (err) {
+      if (!isAIAgentDisabledError(err)) console.error('搜索推送队列异常', err.code || err.name);
+    } finally {
+      if (!options.db) resumeIndexQueue();
+    }
+  }, delay);
+  timer.unref?.();
+}
+
+function resumeIndexQueue() {
+  if (!isAIAgentAutomationEnabled()) return;
+  const config = require('../config').getConfig();
+  const enabled = destinations(config);
+  const jobs = require('../db/database').getIndexJobs().filter(j => WAITING.has(j.state) && enabled.includes(j.engine));
+  if (!jobs.length) return;
+  const earliest = jobs.reduce((time, j) => Math.min(time, j.nextAt), Infinity);
+  scheduleDrain(Math.max(2000, earliest - Date.now()), {});
+}
+
 function queueArticleIndexSubmission(article, options = {}) {
-  if (!isAIAgentEnabled()) return false;
-  const operationEpoch = options.epoch ?? getAIAgentRuntimeEpoch();
-  if (!article || article.status !== 'published') return;
+  if (!isAIAgentEnabled() || article?.status !== 'published') return false;
   const db = options.db || require('../db/database');
   const config = options.config || require('../config').getConfig();
-  const evaluation = evaluateArticleIndexability(article, { config, allArticles: db.getPublishedPages(10000) });
-  if (!evaluation.indexable) {
-    try {
-      db.logAgent('seo_expert', '搜索引擎推送', 'success', `跳过未达收录门槛: ${article.title} (${evaluation.reasons.join(', ')})`);
-    } catch {}
-    return;
+  const engines = destinations(config).filter(engine => !options.engine || engine === options.engine);
+  if (!engines.length) return false;
+  const catalog = options.catalog || require('./publication').getPublicationCatalog();
+  if (catalog.bySlug.get(article.slug)?.id !== article.id) return false;
+  const now = Date.now();
+  const origin = publicOrigin(config.site_url);
+  const revision = article.updated_at || article.published_at || '';
+  const jobs = db.getIndexJobs().slice();
+  for (const engine of engines) {
+    const index = jobs.findIndex(j => j.articleId === article.id && j.engine === engine);
+    const existing = jobs[index];
+    if (existing && existing.origin === origin && existing.slug === article.slug && existing.revision === revision &&
+        (!options.force || WAITING.has(existing.state))) continue;
+    if (index >= 0) jobs.splice(index, 1);
+    jobs.unshift({ articleId: article.id, slug: article.slug, origin, engine, revision,
+      state: 'pending', attempts: 0, updatedAt: now, nextAt: now });
   }
-
-  const url = articleUrl(config.site_url, article);
-  setTimeout(async () => {
-    try {
-      assertAIAgentEnabled({ epoch: operationEpoch });
-      const result = await submitUrlsToSearchEngines([url], { db, config, ...options, epoch: operationEpoch });
-      assertAIAgentEnabled({ epoch: operationEpoch });
-      const ok = result.results?.filter(item => item.ok).map(item => item.engine).join(', ') || '';
-      const failed = result.results?.filter(item => !item.ok).map(item => `${item.engine}:${item.status || item.message}`).join('; ') || '';
-      const detail = result.skipped
-        ? `跳过: ${article.title} (${result.reason})`
-        : `提交: ${article.title}；成功: ${ok || '无'}${failed ? `；失败: ${failed}` : ''}`;
-      db.logAgent('seo_expert', '搜索引擎推送', result.ok || result.skipped ? 'success' : 'failed', detail);
-    } catch (err) {
-      if (isAIAgentDisabledError(err)) return;
-      try { db.logAgent('seo_expert', '搜索引擎推送', 'failed', `${article.title}: ${err.message}`); } catch {}
-    }
-  }, Number(options.delayMs ?? 0));
+  db.setIndexJobs(jobs);
+  scheduleDrain(options.delayMs ?? 1500, options);
   return true;
 }
 
+async function drainIndexQueue(options = {}) {
+  if (active) return;
+  const epoch = options.epoch ?? getAIAgentRuntimeEpoch();
+  assertAIAgentEnabled({ epoch });
+  const db = options.db || require('../db/database');
+  const now = options.now ?? Date.now();
+  const due = db.getIndexJobs().filter(j => WAITING.has(j.state) && j.nextAt <= now)
+    .sort((a, b) => a.nextAt - b.nextAt).slice(0, 12);
+  active = true;
+  try {
+    for (const job of due) {
+      assertAIAgentEnabled({ epoch });
+      const settings = options.config || require('../config').getConfig();
+      const article = (options.catalog || require('./publication').getPublicationCatalog()).bySlug.get(job.slug);
+      if (!db.getIndexJobs().includes(job)) continue;
+      let state = 'cancelled';
+      let status = 0;
+      if (article?.id === job.articleId && publicOrigin(settings.site_url) === job.origin && destinations(settings).includes(job.engine)) {
+        const config = { ...settings, indexnow_enabled: job.engine === 'indexnow' ? '1' : '0',
+          baidu_push_enabled: job.engine === 'baidu' ? '1' : '0' };
+        const result = await submitUrlsToSearchEngines([articleUrl(job.origin, article)], { ...options, db, config, epoch });
+        assertAIAgentEnabled({ epoch });
+        if (!db.getIndexJobs().includes(job)) continue;
+        status = result.results[0]?.status || 0;
+        const transient = !status || status >= 500 || status === 408 || status === 429;
+        job.attempts++;
+        if (result.ok) state = status === 202 ? 'verifying' : 'accepted';
+        else state = transient && job.attempts < 7 ? 'retrying' : 'failed';
+        const label = { verifying: '等待验证密钥', accepted: '引擎已接收网址', retrying: '稍后重试', failed: '提交失败' }[state];
+        db.logAgent('seo_expert', '搜索引擎推送', result.ok ? 'success' : 'failed',
+          `${article.title} · ${job.engine} · ${label} (${status || '网络错误'})`);
+      }
+      Object.assign(job, { state, status, updatedAt: now,
+        nextAt: state === 'retrying' ? now + Math.min(21600000, 60000 * 3 ** (job.attempts - 1)) : null });
+      const jobs = db.getIndexJobs();
+      const completed = jobs.filter(j => !WAITING.has(j.state)).sort((a, b) => b.updatedAt - a.updatedAt);
+      db.setIndexJobs([...jobs.filter(j => WAITING.has(j.state)), ...completed.slice(0, 300)]);
+    }
+  } finally {
+    active = false;
+  }
+}
+
 module.exports = {
+  publicOrigin,
+  destinations,
+  resumeIndexQueue,
+  stopIndexQueue,
+  drainIndexQueue,
   INDEXNOW_ENDPOINTS,
   normalizeUrlList,
   getOrCreateIndexNowKey,

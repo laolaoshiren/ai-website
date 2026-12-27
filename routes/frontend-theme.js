@@ -65,6 +65,7 @@ function resolveFrontendThemeForRequest(req, config) {
 function attachFrontendThemePreview(req, res, next) {
   const { getConfig } = require('../config');
   res.locals.previewFrontendTheme = resolveFrontendThemeForRequest(req, getConfig());
+  res.locals.isThemePreview = isValidFrontendTheme(req.query?.preview_theme);
   next();
 }
 
@@ -92,6 +93,11 @@ function renderFrontendPage(res, pageName, data = {}) {
   const pageType = data.pageType || (data.article ? 'article' : data.category ? 'category' : pageName);
   const payload = {
     ...data,
+    verification: pageName === 'home' ? {
+      'google-site-verification': config.verify_google,
+      'msvalidate.01': config.verify_bing,
+      'baidu-site-verification': config.verify_baidu,
+    } : null,
     activeFrontendTheme: theme,
     seoMeta: data.seoMeta || buildSeoMeta({
       siteUrl,
@@ -103,7 +109,7 @@ function renderFrontendPage(res, pageName, data = {}) {
       title: data.title,
       description: data.metaDescription,
       keywords: data.metaKeywords,
-      robots: data.metaRobots || (res.statusCode >= 400 ? 'noindex, follow' : undefined),
+      robots: res.locals?.isThemePreview || res.statusCode >= 400 ? 'noindex, follow' : data.metaRobots,
       ogImage: data.ogImage,
       article: data.article,
       category: data.category,

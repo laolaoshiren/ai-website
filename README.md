@@ -69,6 +69,15 @@ Docker 一键安装会同时安装“后台网页更新执行器”。之后进�
 - 管理后台实时显示故障状态和持续时间
 - 容器重启后自动恢复上次的工作模式
 
+### 搜索发现与收录诊断
+
+后台「搜索与收录」分别显示通过站内检查的文章、推送回执、爬虫自报访问以及 Google 实际检查样本。收录由搜索引擎决定，站点需要能在公开域名正常访问。先确认反向代理和 CDN 对爬虫开放正文、图片、`/robots.txt` 和 `/sitemap.xml`。首页可填写 Google、Bing、百度的所有权验证标签值。
+
+- 首页、栏目、文章、归档、搜索、RSS 和站点地图共用公开文章清单。站点地图每 5,000 条分片，直接提交 `/sitemap.xml`。有效的历史短网址不会被强制改写。
+- IndexNow 通过共享入口通知参与的引擎。百度推送需配置站长平台提供的地址。已接收和等待密钥验证分开显示，限流或网络故障会按目的地退避重试，任务随数据库保存。AI 总开关关闭时不发请求，自动循环关闭时暂停后台补偿。
+- 可选的 Google 实际收录抽查使用 [Search Console URL Inspection API](https://developers.google.com/webmaster-tools/v1/urlInspection.index/inspect)。在 Google Cloud 启用 Search Console API，给服务账号授予对应站点的访问权限，将服务账号 JSON 放在项目外并只读挂载至容器。用 `GSC_SERVICE_ACCOUNT_FILE` 指定容器内文件路径，`GSC_PROPERTY` 填资源名，如 `https://example.com/` 或 `sc-domain:example.com`。默认只读。需要主动提交站点地图时才开 `GSC_SUBMIT_SITEMAP=1` 并授予相应权限。
+- SEO 任务每轮最多抽查 10 个网址，7 天内不重复检查同一网址。保留最近 300 条结果，比例只代表样本。未授权时其余功能正常，站内不会把推送计入实际收录。
+
 ### 🎨 前台模板系统
 
 - **内置模板库**：默认模板、极光刊物、墨韵长卷、星港简报、流光科技媒体 GLM5.2

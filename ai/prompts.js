@@ -197,45 +197,6 @@ ${qualityRetryContext}
   ];
 }
 
-// ==================== SEO Agent 提示词 ====================
-
-function getSEOPrompt(pages, categories, siteUrl) {
-  const system = `你是一个技术 SEO 专家。你的任务是为网站生成标准的技术 SEO 文件和优化建议。
-
-你需要：
-1. 生成完整的 XML Sitemap
-2. 分析页面的 SEO 元数据完整性
-3. 提供内链优化建议
-
-返回 JSON 格式。`;
-
-  const user = `${getBaseContext()}
-网站地址：${siteUrl}
-
-当前所有已发布页面：
-${pages.map(p => `- ${siteUrl}/article/${p.slug} (更新:${p.updated_at}, 优先级:${p.featured ? '高' : '普通'})`).join('\n')}
-
-分类页面：
-${categories.map(c => `- ${siteUrl}/category/${c.slug}`).join('\n')}
-
-请返回 JSON 格式：
-{
-  "sitemap_xml": "完整的 sitemap.xml 内容",
-  "robots_txt": "完整的 robots.txt 内容",
-  "seo_issues": [
-    { "page_slug": "页面slug", "issue": "问题描述", "fix": "修复建议" }
-  ],
-  "internal_link_suggestions": [
-    { "from_slug": "来源页", "to_slug": "目标页", "anchor_text": "锚文本" }
-  ]
-}`;
-
-  return [
-    { role: 'system', content: system },
-    { role: 'user', content: user }
-  ];
-}
-
 // ==================== 分析 Agent 提示词 ====================
 
 function getAnalyzerPrompt(analyticsSummary, categories, recentArticles) {
@@ -453,7 +414,6 @@ ${pages.slice(0, 20).map(p => `- 《${p.title}》 [${p.slug}] 摘要:${(p.summar
 module.exports = {
   getPlannerPrompt,
   getWriterPrompt,
-  getSEOPrompt,
   getAnalyzerPrompt,
   getTemplateEditorPrompt,
   getSEOExpertPrompt,

@@ -66,6 +66,7 @@ function createSchedulerDatabase(settings, pages, overrides = {}) {
   const db = {
     getSetting: key => settings[key] ?? null,
     getSchedules: () => [],
+    getIndexJobs: () => [],
     updateScheduleLastRun: () => {},
     getPlannedPages: () => [],
     getPageById: id => pageState.get(id) || null,
@@ -349,6 +350,8 @@ test('a delayed search-engine submission stays silent after a fast master-switch
   };
   const db = {
     getPublishedPages: () => [article],
+    getIndexJobs: () => [],
+    setIndexJobs: () => {},
     getSetting: key => key === 'indexnow_key' ? '0123456789abcdef0123456789abcdef' : null,
     setSetting: () => {},
     logAgent: (...args) => logCalls.push(args),
@@ -374,6 +377,7 @@ test('a delayed search-engine submission stays silent after a fast master-switch
       freshSubmitter.loaded.queueArticleIndexSubmission(article, {
         db,
         config,
+        catalog: { bySlug: new Map([[article.slug, article]]) },
         delayMs: 250,
         fetchImpl: async (...args) => {
           fetchCalls.push(args);

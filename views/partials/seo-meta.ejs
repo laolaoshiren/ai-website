@@ -13,6 +13,9 @@
 <meta name="keywords" content="<%= seoKeywords %>">
 <% } %>
 <meta name="robots" content="<%= seoRobots %>">
+<% if (typeof verification !== 'undefined' && verification) { Object.entries(verification).forEach(([name, token]) => { if (token) { %>
+<meta name="<%= name %>" content="<%= token %>">
+<% } }); } %>
 <link rel="canonical" href="<%= seoCanonical %>">
 <meta property="og:type" content="<%= seo.ogType || (typeof article !== 'undefined' ? 'article' : 'website') %>">
 <meta property="og:title" content="<%= seo.ogTitle || (typeof title !== 'undefined' ? title : siteTitle) %>">

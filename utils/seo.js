@@ -145,11 +145,13 @@ function evaluateArticleIndexability(article = {}, options = {}) {
   const canonicalTitleOwner = titleKey ? duplicateTitleMap.get(titleKey) : null;
 
   if (article.status !== 'published') reasons.push('not_published');
-  if (!article.slug || PLACEHOLDER_SLUG_RE.test(article.slug) || String(article.slug).length < 8) reasons.push('weak_slug');
+  if (!article.slug || /[/?#\s]/.test(article.slug) || /^(\.|\.\.)$/.test(article.slug)) reasons.push('weak_slug');
+  else if (PLACEHOLDER_SLUG_RE.test(article.slug) || String(article.slug).length < 8) warnings.push('short_slug');
+  if (article.style_status === 'blocked') reasons.push('style_blocked');
   if (!article.title || String(article.title).trim().length < 8) reasons.push('weak_title');
   if (qualityGateEnabled) {
     if (wordCount < minWords) reasons.push('thin_content');
-    if (!article.seo_title || !article.seo_description) reasons.push('missing_seo_meta');
+    if (!article.seo_title || !article.seo_description) warnings.push('metadata_from_content');
     if (!article.summary || String(article.summary).trim().length < 40) reasons.push('weak_summary');
     if (anchors < minFactAnchors) reasons.push('missing_fact_anchors');
     if (canonicalTitleOwner && canonicalTitleOwner !== (article.id || article.slug)) reasons.push('duplicate_title');
@@ -179,14 +181,20 @@ function localDate(value = '') {
   return String(value || '').split(' ')[0] || '';
 }
 
-function buildSitemapIndex({ siteUrl }) {
+const SITEMAP_PAGE_SIZE = 5000;
+
+function buildSitemapIndex({ siteUrl, articleCount = 1, imageCount = 1 }) {
   const base = normalizeSiteUrl(siteUrl);
-  const now = new Date().toISOString().slice(0, 10);
-  const sitemaps = ['sitemap-categories.xml', 'sitemap-articles.xml', 'sitemap-images.xml'];
+  const sitemaps = ['sitemap-categories.xml'];
+  for (const [kind, count] of [['articles', articleCount], ['images', imageCount]]) {
+    for (let i = 0; i < count; i += SITEMAP_PAGE_SIZE) {
+      sitemaps.push(`sitemap-${kind}${i ? '-' + (1 + i / SITEMAP_PAGE_SIZE) : ''}.xml`);
+    }
+  }
   return [
     '<?xml version="1.0" encoding="UTF-8"?>',
     '<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
-    ...sitemaps.map(name => `  <sitemap><loc>${escapeXml(`${base}/${name}`)}</loc><lastmod>${now}</lastmod></sitemap>`),
+    ...sitemaps.map(name => `  <sitemap><loc>${escapeXml(`${base}/${name}`)}</loc></sitemap>`),
     '</sitemapindex>',
   ].join('\n');
 }
@@ -204,16 +212,16 @@ function buildCategorySitemap({ siteUrl, categories = [] }) {
   return ['<?xml version="1.0" encoding="UTF-8"?>', '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">', ...rows, '</urlset>'].join('\n');
 }
 
-function buildArticleSitemap({ siteUrl, articles = [], config = {} }) {
-  const rows = filterIndexableArticles(articles, { config }).map(article => {
+function buildArticleSitemap({ siteUrl, articles = [], config = {}, eligible }) {
+  const rows = (eligible || filterIndexableArticles(articles, { config })).map(article => {
     const lastmod = localDate(article.updated_at || article.published_at);
     return `  <url><loc>${escapeXml(articleUrl(siteUrl, article))}</loc>${lastmod ? `<lastmod>${lastmod}</lastmod>` : ''}<changefreq>weekly</changefreq><priority>${article.featured ? '0.9' : '0.6'}</priority></url>`;
   });
   return ['<?xml version="1.0" encoding="UTF-8"?>', '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">', ...rows, '</urlset>'].join('\n');
 }
 
-function buildImageSitemap({ siteUrl, articles = [], config = {} }) {
-  const rows = filterIndexableArticles(articles, { config })
+function buildImageSitemap({ siteUrl, articles = [], config = {}, eligible }) {
+  const rows = (eligible || filterIndexableArticles(articles, { config }))
     .filter(article => article.image_review_status === 'pass' && (article.cover_image || article.cover_thumbnail))
     .map(article => {
       const image = absoluteUrl(siteUrl, article.cover_image || article.cover_thumbnail);
@@ -222,7 +230,6 @@ function buildImageSitemap({ siteUrl, articles = [], config = {} }) {
         `    <loc>${escapeXml(articleUrl(siteUrl, article))}</loc>`,
         '    <image:image>',
         `      <image:loc>${escapeXml(image)}</image:loc>`,
-        `      <image:title>${escapeXml(article.image_alt || article.title || '')}</image:title>`,
         '    </image:image>',
         '  </url>',
       ].join('\n');
@@ -262,6 +269,12 @@ function buildBreadcrumbItems({ siteUrl, pageType, article, category, title, can
   return items;
 }
 
+function publicationTime(value) {
+  if (!value) return undefined;
+  const time = String(value).trim().replace(' ', 'T');
+  return /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d$/.test(time) ? time + '+08:00' : time;
+}
+
 function buildJsonLd({ siteUrl, siteTitle, siteDescription, pageType = 'webpage', title, description, article, category, canonicalUrl }) {
   const base = normalizeSiteUrl(siteUrl);
   const graph = [
@@ -298,9 +311,10 @@ function buildJsonLd({ siteUrl, siteTitle, siteDescription, pageType = 'webpage'
       '@id': `${canonicalUrl}#article`,
       headline: article.seo_title || article.title || title,
       description: article.seo_description || article.summary || description || '',
-      image: [imageForArticle(base, article)],
-      datePublished: article.published_at ? String(article.published_at).replace(' ', 'T') : undefined,
-      dateModified: article.updated_at ? String(article.updated_at).replace(' ', 'T') : undefined,
+      image: article.image_review_status === 'pass' && (article.cover_image || article.cover_thumbnail)
+        ? [imageForArticle(base, article)] : undefined,
+      datePublished: publicationTime(article.published_at),
+      dateModified: publicationTime(article.updated_at),
       author: { '@type': 'Organization', name: `${siteTitle} AI 编辑部`, url: absoluteUrl(base, '/author/ai-editorial-team') },
       publisher: { '@id': `${base}/#organization` },
       mainEntityOfPage: canonicalUrl,
@@ -368,6 +382,10 @@ function buildSeoMeta(input = {}) {
 }
 
 module.exports = {
+  SITEMAP_PAGE_SIZE,
+  publicationTime,
+  buildDuplicateTitleMap,
+  normalizeTitle,
   normalizeSiteUrl,
   encodeSlug,
   absoluteUrl,

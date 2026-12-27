@@ -3,7 +3,7 @@
  */
 const { callAIForJSON } = require('./client');
 const { getSEOExpertPrompt } = require('./prompts');
-const { getPublishedPages, getCategories, getAnalyticsSummary, logAgent, updatePage } = require('../db/database');
+const { getPublishedPages, getCategories, getAnalyticsSummary, logAgent } = require('../db/database');
 const { getSiteConfig } = require('../config');
 const { withAgentLogContext } = require('./agent-log-context');
 const { assertAIAgentEnabled, getAIAgentRuntimeEpoch } = require('./agent-control');
@@ -33,22 +33,10 @@ async function runSEOExpert() {
     `评分: ${data.overall_score}/100 | 技术问题: ${data.technical_issues?.length || 0} | 关键词机会: ${data.keyword_opportunities?.length || 0} (via ${provider})`,
     aiMeta);
 
-  // 自动修复：为缺少 SEO 信息的文章补充
-  if (data.article_reviews) {
-    for (const review of data.article_reviews) {
-      const page = pages.find(p => p.slug === review.page_slug);
-      if (!page) continue;
-
-      const needsUpdate = !page.seo_title || !page.seo_description || !page.seo_keywords;
-      if (needsUpdate && review.suggestions?.length > 0) {
-        logAgent('seo_expert', 'SEO 补全', 'running', `补全: ${page.title}`);
-        // 不覆盖已有的 SEO 信息
-        const updates = {};
-        if (!page.seo_title && review.suggestions) {
-          // 从建议中提取，但不覆盖
-        }
-      }
-    }
+  // 页面已用现有标题和摘要兜底，无须生成虚假的“补全中”任务。
+  const fallbackCount = pages.filter(page => !page.seo_title || !page.seo_description).length;
+  if (fallbackCount) {
+    logAgent('seo_expert', '元数据检查', 'success', `最近 ${pages.length} 篇中有 ${fallbackCount} 篇使用正文标题或摘要`);
   }
 
   // 记录关键词机会
