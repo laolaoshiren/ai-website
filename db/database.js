@@ -178,7 +178,7 @@ function repairProviderAutoDisables() {
 }
 
 async function initDb({ filePath = DB_PATH } = {}) {
-  // server 与 bootstrap 都会调用，第二次不能重新读取并覆盖待保存的修改。
+  // 重复初始化时复用同一份内存数据，避免覆盖待保存的修改。
   if (data) return data;
   store = createJsonStore(filePath, DEFAULT_DATA);
   const loaded = store.load();

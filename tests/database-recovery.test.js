@@ -16,7 +16,7 @@ function sandbox(t) {
 function run(file, action = '') {
   const result = spawnSync(process.execPath, ['-e', `
     const db = require('./db/database');
-    db.initDb({ filePath: process.argv[1] }).then(() => {
+    db.initDb({ filePath: process.argv[1] }).then(async () => {
       ${action}
     }).catch(err => { console.error(err.message); process.exitCode = 1; });
   `, file], { cwd: path.join(__dirname, '..'), encoding: 'utf8', timeout: 15000 });
@@ -166,4 +166,30 @@ test('exit flushes the latest pending settings without waiting for the batch tim
   assert.equal(result.status, 0, result.stderr);
   assert.equal(JSON.parse(fs.readFileSync(file)).settings.ai_agent_enabled, '0');
   assert.deepEqual(fs.readFileSync(file), fs.readFileSync(mirror));
+});
+
+test('service bootstrap imports site settings once and keeps the recovery visible', t => {
+  const { file } = sandbox(t);
+  seed(file);
+  fs.writeFileSync(file, '{');
+  const boot = url => run(file, `
+    process.env.SITE_URL = '${url}';
+    process.env.SITE_TITLE = 'Fixture title';
+    process.env.SITE_DESCRIPTION = 'Fixture description';
+    process.env.AI_API_KEY = 'fixture-only';
+    await require('./db/bootstrap').bootstrap();
+    console.log('recovered=' + db.getPersistenceStatus().recovered);
+  `);
+  const first = boot('https://first.invalid');
+  assert.equal(first.status, 0, first.stderr);
+  assert.match(first.stdout, /recovered=true/);
+  const second = boot('https://second.invalid');
+  assert.equal(second.status, 0, second.stderr);
+  assert.match(second.stdout, /recovered=false/);
+  const data = JSON.parse(fs.readFileSync(file));
+  assert.equal(data.settings.site_url, 'https://first.invalid');
+  assert.equal(data.settings.site_title, 'Fixture title');
+  assert.equal(data.settings.site_description, 'Fixture description');
+  assert.equal(data.settings.ai_agent_enabled, '0');
+  assert.equal(data.ai_providers.length, 1);
 });

@@ -4,7 +4,6 @@
 const express = require('express');
 const path = require('path');
 const fs = require('fs');
-const { initDb } = require('./db/database');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -85,9 +84,7 @@ app.use((err, req, res, next) => {
 });
 
 (async () => {
-  await initDb();
-
-  // 一键初始化（密码、迁移、提供商检查）
+  // 一键初始化（数据库恢复、密码、迁移、提供商检查）
   const { bootstrap } = require('./db/bootstrap');
   await bootstrap();
 
