@@ -50,20 +50,18 @@ async function planStructure() {
   }
 
   // 创建内容计划（存储为 planned 状态的文章）
-  if (data.content_plan && Array.isArray(data.content_plan)) {
+  let created = 0;
+  if (Array.isArray(data.content_plan)) {
     // 构建已有标题前缀索引（用于去重）
     const existingTitlePrefixes = new Set();
-    existingArticles.forEach(a => {
+    getAllPages().forEach(a => {
       const prefix = (a.title || '').replace(/[\s\-—：:，,。.!！?？]/g, '').slice(0, 12).toLowerCase();
       if (prefix) existingTitlePrefixes.add(prefix);
     });
 
-    // 统计总文章数
-    const totalArticles = existingArticles.length;
-    let created = 0;
-
     for (const plan of data.content_plan) {
       if (created >= 5) break; // 每次规划最多 5 篇
+      if (typeof plan?.title !== 'string' || !plan.title.trim()) continue;
 
       const slug = slugify(plan.title);
       const existing = getPageBySlug(slug);
@@ -102,7 +100,7 @@ async function planStructure() {
     setSetting('last_strategy_notes', data.strategy_notes);
   }
 
-  return { categories: acceptedCategories.length, articles: data.content_plan?.length || 0, model, tokensUsed, provider };
+  return { categories: acceptedCategories.length, articles: created, model, tokensUsed, provider };
 }
 
 module.exports = { planStructure };

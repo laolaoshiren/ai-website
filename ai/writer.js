@@ -3,7 +3,7 @@
  */
 const { callAIForJSON } = require('./client');
 const { getWriterPrompt } = require('./prompts');
-const { getToolUsePrompt } = require('./tools');
+const { checkPublication, collectArticleSources, REASONS, getPublicationCatalog } = require('../utils/publication');
 const { marked } = require('marked');
 const { createDOMPurify } = require('./utils');
 const { searchWeb } = require('./search');
@@ -67,7 +67,10 @@ function buildQualityRetryGuidance(page = {}) {
     `上一轮尝试没有成功，这是第 ${attemptCount || 1} 次尝试。`,
   ];
 
-  if (/style_check_failed|未达标|待写重试|等待重写/i.test(lastError)) {
+  if (lastError.startsWith('publication_gate:')) {
+    lines.push('上次未通过发布检查：' + lastError.slice(17).split(',').map(code => REASONS[code] || code).join('、'));
+    lines.push('针对原因缩小范围，逐条对照资料。避免重复已发表正文，不得虚构事件或数字。');
+  } else if (/style_check_failed|未达标|待写重试|等待重写/i.test(lastError)) {
     lines.push(`失败原因: ${lastError || 'style_check_failed'}`);
     lines.push('不要重复上一轮的写法。换一个更具体的切口，减少模板化小标题，多写可核查事实、场景和明确判断。');
   } else if (/JSON|解析|返回内容为空|empty/i.test(lastError)) {
@@ -168,7 +171,7 @@ function logArticleImageOutcome(logAgent, article = {}, imageResult = {}, fallba
 async function generateArticle(page) {
   const operationEpoch = getAIAgentRuntimeEpoch();
   assertAIAgentEnabled({ epoch: operationEpoch });
-  const { getPublishedPages, releasePageClaim, getCategories, getImageProviders, logAgent, retryTimeAfterAttempts } = require('../db/database');
+  const { releasePageClaim, getCategories, getImageProviders, logAgent, retryTimeAfterAttempts } = require('../db/database');
 
   let category = null;
   if (page.category_id) {
@@ -176,18 +179,24 @@ async function generateArticle(page) {
     category = cats.find(c => c.id === page.category_id) || null;
   }
 
-  const existingArticles = getPublishedPages(20);
+  const existingArticles = getPublicationCatalog().articles.slice(0, 20);
   const keywords = page.seo_keywords ? page.seo_keywords.split(',').map(k => k.trim()) : [];
 
-  // 🔍 先用 RSS 搜索获取相关最新信息
+  // 标题过长时使用核心关键词进行第二轮检索。
   let searchResults = [];
   try {
     const searchQuery = page.title + ' ' + (keywords.slice(0, 2).join(' '));
     logAgent('writer', '搜索资讯', 'running', `搜索: ${searchQuery}`);
     searchResults = await searchWeb(searchQuery, 5);
     assertAIAgentEnabled({ epoch: operationEpoch });
+    if (!searchResults.length && keywords.length) {
+      searchResults = await searchWeb(keywords.slice(0, 2).join(' '), 5);
+      assertAIAgentEnabled({ epoch: operationEpoch });
+    }
     if (searchResults.length > 0) {
       logAgent('writer', '搜索资讯', 'success', `找到 ${searchResults.length} 条相关资讯`);
+    } else {
+      logAgent('writer', '搜索资讯', 'failed', '未检索到资料，限制时效性报道发布');
     }
   } catch (err) {
     if (isAIAgentDisabledError(err)) throw err;
@@ -231,9 +240,16 @@ async function generateArticle(page) {
   const rawHtml = marked(finalData.content_md || '');
   const DOMPurify = createDOMPurify();
   const cleanHtml = DOMPurify.sanitize(rawHtml);
+  const sources = collectArticleSources(searchResults);
+  const candidate = {
+    ...page, ...finalData, ...prepared.meta, content_html: cleanHtml,
+    source_urls: JSON.stringify(sources),
+  };
+  const check = () => checkPublication(candidate, { generated: true, sources });
+  let reasons = check();
 
   let imageResult = null;
-  if (prepared.publishable) {
+  if (prepared.publishable && !reasons.length) {
     try {
       assertAIAgentEnabled({ epoch: operationEpoch });
       const { getConfig } = require('../config');
@@ -265,6 +281,10 @@ async function generateArticle(page) {
 
   const now = new Date().toLocaleString('sv-SE', { timeZone: 'Asia/Shanghai' }).replace('T', ' ');
   assertAIAgentEnabled({ epoch: operationEpoch });
+  // 配图可能耗时数分钟，其他任务可能已经发布同一主题。
+  if (!reasons.length) reasons = check();
+  const publish = prepared.publishable && !reasons.length;
+  const error = prepared.publishable ? 'publication_gate:' + reasons.join(',') : 'style_check_failed';
   const saved = releasePageClaim(page.id, {
     title: finalData.title || page.title,
     summary: finalData.summary || page.summary,
@@ -274,15 +294,11 @@ async function generateArticle(page) {
     seo_description: finalData.seo_description || null,
     seo_keywords: finalData.seo_keywords || null,
     schema_json: finalData.schema_json || null,
-    source_urls: JSON.stringify(searchResults.slice(0, 8).map(item => ({
-      title: item.title || item.url || '',
-      url: item.url || '',
-      source: item.source || '',
-    })).filter(item => item.url)),
-    status: prepared.publishable ? 'published' : 'planned',
-    published_at: prepared.publishable ? now : null,
-    next_retry_at: prepared.publishable ? null : retryTimeAfterAttempts(page.attempt_count),
-    last_error: prepared.publishable ? null : 'style_check_failed',
+    source_urls: candidate.source_urls,
+    status: publish ? 'published' : 'planned',
+    published_at: publish ? now : null,
+    next_retry_at: publish ? null : retryTimeAfterAttempts(page.attempt_count),
+    last_error: publish ? null : error,
     ai_mode: aiMeta.ai_mode,
     ai_provider: provider || '',
     ai_model: model || '',
@@ -294,7 +310,7 @@ async function generateArticle(page) {
     ...imageUpdates,
   }, page);
   if (!saved) throw new Error('写作任务已过期或文章已变更，忽略旧结果');
-  if (prepared.publishable) {
+  if (publish) {
     try {
       const { queueArticleIndexSubmission } = require('../utils/search-engine-submit');
       queueArticleIndexSubmission(saved, { reason: 'writer_publish' });
@@ -317,7 +333,8 @@ async function generateArticle(page) {
     reviewer_provider: prepared.meta.reviewer_provider,
     reviewer_model: prepared.meta.reviewer_model,
     reviewer_reason: prepared.meta.reviewer_reason,
-    published: prepared.publishable,
+    published: publish,
+    publicationIssues: reasons.map(code => REASONS[code] || code),
     imageGenerated: !!imageUpdates.cover_image,
     imageProvider: imageUpdates.image_provider || '',
     imageModel: imageUpdates.image_model || '',

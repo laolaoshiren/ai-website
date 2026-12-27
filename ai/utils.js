@@ -12,19 +12,15 @@ function hashStr(str) {
 
 function slugify(text) {
   if (!text) return '';
-  // 中文标题生成简单的英文 slug
-  const pinyin = text
+  // 只为新增内容生成网址，保留可读的中文标题。
+  const slug = text
     .replace(/[^一-龥a-zA-Z0-9\s-]/g, '')
     .trim()
     .toLowerCase()
     .replace(/[\s]+/g, '-')
     .slice(0, 80);
 
-  // 如果没有生成有效 slug（全是中文或特殊字符），用确定性 hash
-  if (/^[一-龥-]+$/.test(pinyin) || !pinyin) {
-    return 'p-' + hashStr(text);
-  }
-  return pinyin;
+  return !slug || /^-+$/.test(slug) ? 'p-' + hashStr(text) : slug;
 }
 
 function createDOMPurify() {

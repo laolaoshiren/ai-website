@@ -13,6 +13,7 @@ const { buildPagination } = require('./pagination');
 const { AGENT_ROLES, AGENT_ROLE_NAMES, buildAgentStatuses } = require('./agent-status');
 const { enrichAgentLogsAI } = require('./agent-log-ai');
 const { buildActivityBrief } = require('./admin-activity-brief');
+const { checkPublication, REASONS } = require('../utils/publication');
 const { validateCategoryInput } = require('../ai/category-policy');
 const { listFrontendThemes, resolveFrontendTheme, isValidFrontendTheme } = require('./frontend-theme');
 const { BACKUP_SECTIONS, buildBackupZip, inspectBackupInput, normalizeSections, restoreBackup } = require('../utils/admin-backup');
@@ -896,6 +897,11 @@ router.post('/categories/:id/delete', requireCsrf, (req, res) => {
 });
 
 // ============ 文章 CRUD ============
+function publicationError(article) {
+  const reasons = checkPublication(article);
+  return reasons.length ? '未通过发布检查：' + reasons.map(reason => REASONS[reason] || reason).join('、') : '';
+}
+
 router.get('/articles', (req, res) => {
   const status = req.query.status || null;
   const q = (req.query.q || '').trim();
@@ -957,6 +963,9 @@ router.get('/articles/:id/edit', (req, res) => {
 
 router.post('/articles/save', requireCsrf, (req, res) => {
   const { id, title, slug, category_id, summary, content_md, status, seo_title, seo_description, seo_keywords, featured } = req.body;
+  if (status && !['draft', 'planned', 'published', 'archived'].includes(status)) {
+    return res.redirect('/admin/articles?error=' + encodeURIComponent('文章状态无效'));
+  }
   if (!title || !title.trim()) return res.redirect('/admin/articles?error=' + encodeURIComponent('标题不能为空'));
   const finalSlug = slug?.trim() || require('../ai/utils').slugify(title.trim());
   if (!finalSlug) return res.redirect('/admin/articles?error=' + encodeURIComponent('URL标识不能为空'));
@@ -981,6 +990,27 @@ router.post('/articles/save', requireCsrf, (req, res) => {
   }
   const pageData = { title: title.trim(), slug: finalSlug, category_id: category_id ? parseInt(category_id) : null, summary: summary?.trim(), content_md: content_md || '', content_html, status: status || 'draft', seo_title: seo_title?.trim(), seo_description: seo_description?.trim(), seo_keywords: seo_keywords?.trim(), featured: featured === 'on' ? 1 : 0, published_at };
   let pageId = id ? parseInt(id) : null;
+  const before = id ? db.getPageById(pageId) : null;
+  if (id && !before) return res.redirect('/admin/articles?error=' + encodeURIComponent('文章不存在'));
+  if (status === 'published') {
+    const candidate = { ...before, ...pageData };
+    if (candidate.style_status === 'blocked' && before.content_md !== content_md) {
+      const audit = require('../ai/style-guardian').auditArticleStyle(candidate);
+      if (audit.status === 'pass') {
+        candidate.style_status = pageData.style_status = 'passed';
+        pageData.style_score = audit.humanScore;
+        pageData.style_issues = '[]';
+      }
+    }
+    const error = publicationError(candidate);
+    if (error) {
+      if (req.get('accept') === 'application/json') return res.status(422).json({ error });
+      return res.status(422).render('admin/article-edit', {
+        title: id ? '编辑文章' : '新建文章', article: candidate, categories: db.getCategories(),
+        success: null, error, csrfToken: req.session.csrf,
+      });
+    }
+  }
   if (id) { db.updatePage(pageId, pageData); } else { pageId = db.insertPage(pageData); }
   if (status === 'published' && pageId) {
     try { require('../utils/search-engine-submit').queueArticleIndexSubmission(db.getPageById(pageId), { reason: 'admin_publish' }); } catch {}
@@ -995,8 +1025,16 @@ router.post('/articles/:id/delete', requireCsrf, (req, res) => {
 
 router.post('/articles/:id/status', requireCsrf, (req, res) => {
   const { status } = req.body;
-  const updates = { status };
-  if (status === 'published') updates.published_at = new Date().toLocaleString('sv-SE', { timeZone: 'Asia/Shanghai' }).replace('T', ' ');
+  const article = db.getPageById(parseInt(req.params.id));
+  if (!article || !['draft', 'planned', 'published', 'archived'].includes(status)) {
+    return res.redirect('/admin/articles?error=' + encodeURIComponent('文章或状态无效'));
+  }
+  const updates = { status, published_at: null };
+  if (status === 'published') {
+    const error = publicationError(article);
+    if (error) return res.redirect('/admin/articles?error=' + encodeURIComponent(error));
+    updates.published_at = article.published_at || new Date().toLocaleString('sv-SE', { timeZone: 'Asia/Shanghai' }).replace('T', ' ');
+  }
   db.updatePage(parseInt(req.params.id), updates);
   if (status === 'published') {
     try { require('../utils/search-engine-submit').queueArticleIndexSubmission(db.getPageById(parseInt(req.params.id)), { reason: 'admin_status_publish' }); } catch {}
@@ -1025,7 +1063,18 @@ router.post('/articles/:id/polish', requireCsrf, async (req, res) => {
       const { marked } = require('marked');
       const { createDOMPurify } = require('../ai/utils');
       const DOMPurify = createDOMPurify();
-      db.updatePage(article.id, { title: data.title || article.title, summary: data.summary || article.summary, content_md: data.content_md || article.content_md, content_html: DOMPurify.sanitize(marked(data.content_md || article.content_md)), seo_title: data.seo_title || article.seo_title, seo_description: data.seo_description || article.seo_description });
+      const current = db.getPageById(article.id);
+      if (!current || current.status === 'writing' || current.updated_at !== article.updated_at ||
+          current.content_md !== article.content_md || current.status !== article.status) {
+        throw new Error('文章已变更，保留当前版本');
+      }
+      const changes = { title: data.title || article.title, summary: data.summary || article.summary, content_md: data.content_md || article.content_md, content_html: DOMPurify.sanitize(marked(data.content_md || article.content_md)), seo_title: data.seo_title || article.seo_title, seo_description: data.seo_description || article.seo_description };
+      if (article.status === 'published') {
+        const error = publicationError({ ...article, ...changes });
+        if (error) throw new Error(error);
+      }
+      db.updatePage(article.id, changes);
+      if (article.status === 'published') require('../utils/search-engine-submit').queueArticleIndexSubmission(db.getPageById(article.id));
       db.logAgent('polisher', '润色文章', 'success', `完成: ${article.title}`);
     });
     res.redirect('/admin/articles/' + article.id + '/edit?success=' + encodeURIComponent('润色完成'));
