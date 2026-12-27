@@ -23,7 +23,7 @@ function buildAutonomySnapshot(db = {}) {
   const providers = db.ai_providers || [];
   const logs = db.agent_logs || [];
   const qualityBlocked = countWhere(pages, page =>
-    page.status === 'planned' && /style_check_failed|content_quality_repair/i.test(String(page.last_error || ''))
+    page.status === 'planned' && /style_check_failed|content_quality_repair|publication_gate/i.test(String(page.last_error || ''))
   );
   const jsonFailures = countWhere(logs, log =>
     log.status === 'failed' && /JSON|解析|返回内容为空/i.test(String(log.detail || ''))

@@ -1,16 +1,10 @@
 const db = require('../db/database');
 const { getConfig, refreshConfig } = require('../config');
-const { getPublicationCatalog } = require('../utils/publication');
+const { getPublicationCatalog, REASONS } = require('../utils/publication');
 const { destinations, publicOrigin, queueArticleIndexSubmission } = require('../utils/search-engine-submit');
 const { searchConsoleConfig, inspectSite } = require('../utils/search-console');
 const { isAIAgentEnabled, isAIAgentAutomationEnabled } = require('../ai/agent-control');
 
-const REASONS = {
-  weak_slug: '网址格式异常', weak_title: '标题信息不足', thin_content: '正文过短',
-  weak_summary: '摘要不足', missing_fact_anchors: '缺少具体事实', missing_sources: '缺少来源',
-  duplicate_title: '与其他文章重名', duplicate_slug: '网址重复', invalid_category: '栏目无效',
-  style_blocked: '写作质检未通过',
-};
 const STATE_LABELS = {
   pending: '等待提交', retrying: '等待重试', accepted: '网址已接收',
   verifying: '密钥待验证', failed: '提交失败', cancelled: '已取消',

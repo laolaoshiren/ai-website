@@ -2,7 +2,52 @@
  * 对同一批文章只做一次全文质量判断。日志、访问事件不改变收录资格。
  * 所有入口共享全站去重结果，避免栏目局部判断与文章页、站点地图不一致。
  */
-const { evaluateArticleIndexability, normalizeTitle } = require('./seo');
+const { createHash } = require('node:crypto');
+const { evaluateArticleIndexability, normalizeTitle, articleText } = require('./seo');
+
+const REASONS = {
+  weak_slug: '网址格式异常', weak_title: '标题信息不足', thin_content: '正文过短',
+  weak_summary: '摘要不足', missing_fact_anchors: '缺少具体事实', missing_sources: '缺少来源',
+  duplicate_title: '与其他文章重名', duplicate_slug: '网址重复', invalid_category: '栏目无效',
+  style_blocked: '写作质检未通过', duplicate_body: '正文与已发布文章重复',
+  missing_news_source: '时效性报道缺少可核对的资料',
+};
+
+function bodyFingerprint(page) {
+  return createHash('sha256').update(articleText(page).replace(/\s+/g, '')).digest('hex');
+}
+
+function collectArticleSources(items = []) {
+  const sources = new Map();
+  for (const item of items) {
+    let url;
+    try { url = new URL(item.url); } catch { continue; }
+    if (!/^https?:$/.test(url.protocol) || url.username || url.password) continue;
+    url.hash = '';
+    if (sources.has(url.href)) continue;
+    sources.set(url.href, {
+      title: String(item.title || url.hostname).slice(0, 240),
+      url: url.href, source: String(item.source || ''), date: String(item.date || '').slice(0, 80),
+    });
+    if (sources.size === 8) break;
+  }
+  return [...sources.values()];
+}
+
+function checkPublication(page, { generated = false, sources = [] } = {}) {
+  const catalog = getPublicationCatalog();
+  const config = require('../config').getConfig();
+  const { reasons } = evaluateArticleIndexability({ ...page, status: 'published' }, {
+    config, duplicateTitleMap: catalog.titleOwners,
+  });
+  const owner = catalog.bodyOwners.get(bodyFingerprint(page));
+  if (owner && owner !== page.id) reasons.push('duplicate_body');
+  const timeSensitive = /今日|今天|昨日|刚刚|本周|本月|最新|宣布|发布|上线|降价|涨价|融资|财报|收购|\d+\s*(?:[%％]|亿元|万美元)/;
+  if (generated && !sources.length && timeSensitive.test([page.title, page.summary, articleText(page)].join(' '))) {
+    reasons.push('missing_news_source');
+  }
+  return reasons;
+}
 
 let cached = null;
 
@@ -13,6 +58,7 @@ function buildPublicationCatalog(pages, config) {
   const byCategory = new Map();
   const byId = new Map();
   const titleOwners = new Map();
+  const bodyOwners = new Map();
   const blocked = [];
   const counts = {};
   let withoutSources = 0;
@@ -36,6 +82,7 @@ function buildPublicationCatalog(pages, config) {
     if (assessment.warnings.includes('short_slug')) legacySlugs++;
     if (assessment.warnings.includes('metadata_from_content')) metadataFallbacks++;
     titleOwners.set(normalizeTitle(page.title), page.id || page.slug);
+    bodyOwners.set(bodyFingerprint(page), page.id);
     bySlug.set(page.slug, page);
     if (!byCategory.has(page.category_id)) byCategory.set(page.category_id, []);
     byCategory.get(page.category_id).push(page);
@@ -46,7 +93,7 @@ function buildPublicationCatalog(pages, config) {
     published: pages.length, eligible: articles.length, blocked: blocked.length,
     images: images.length, counts, withoutSources, metadataFallbacks, legacySlugs,
   };
-  return { articles, images, bySlug, byCategory, byId, titleOwners, blocked, summary };
+  return { articles, images, bySlug, byCategory, byId, titleOwners, bodyOwners, blocked, summary };
 }
 
 function getPublicationCatalog() {
@@ -63,4 +110,4 @@ function getPublicationCatalog() {
   return cached.catalog;
 }
 
-module.exports = { getPublicationCatalog, buildPublicationCatalog };
+module.exports = { getPublicationCatalog, buildPublicationCatalog, checkPublication, collectArticleSources, REASONS };

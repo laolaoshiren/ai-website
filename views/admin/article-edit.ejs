@@ -1,7 +1,7 @@
 <%- include('layout-open') %>
 <div class="admin-page">
   <div class="page-header-bar">
-    <h1><%= article ? '✏️ 编辑文章' : '📝 新建文章' %></h1>
+    <h1><%= article && article.id ? '编辑文章' : '新建文章' %></h1>
     <div class="header-actions"><a href="/admin/articles" class="btn btn-outline">← 返回列表</a></div>
   </div>
   <% if (typeof success !== 'undefined' && success) { %><div class="alert alert-success"><%= success %></div><% } %>
@@ -9,7 +9,7 @@
 
   <form method="POST" action="/admin/articles/save">
       <input type="hidden" name="csrf_token" value="<%= csrfToken %>">
-    <% if (article) { %><input type="hidden" name="id" value="<%= article.id %>"><% } %>
+    <% if (article && article.id) { %><input type="hidden" name="id" value="<%= article.id %>"><% } %>
 
     <div class="admin-panel">
       <h2>基本信息</h2>

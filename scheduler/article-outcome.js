@@ -64,7 +64,8 @@ function buildArticleOutcomeLogs(page, result, options = {}) {
       role: 'reviewer',
       action: reviewerAction,
       status: 'failed',
-      detail: `未发布，等待重写: ${title}${scoreSuffix(result)}`,
+      detail: `未发布，等待重写: ${title}${scoreSuffix(result)}` +
+        (result.publicationIssues?.length ? ' · ' + result.publicationIssues.join('、') : ''),
       meta: reviewerMeta,
     },
   ];
