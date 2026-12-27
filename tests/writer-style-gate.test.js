@@ -1,14 +1,12 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { initDb } = require('../db/database');
+const { initTestDb } = require('./helpers/temp-db');
 const { getPlannerPrompt, getWriterPrompt } = require('../ai/prompts');
 const { buildRewriteMessages } = require('../ai/humanized-writing');
 const { prepareArticleForPublication, buildQualityRetryGuidance, buildAIMeta } = require('../ai/writer');
 
-test.before(async () => {
-  await initDb();
-});
+test.before(initTestDb);
 
 test('writer prompt asks for human-readable articles instead of SEO report templates', () => {
   const messages = getWriterPrompt(

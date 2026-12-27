@@ -259,7 +259,8 @@ test('health endpoint stays available and exposes only safe Agent switch state',
   const settings = { ai_agent_enabled: '0', ai_loop_enabled: '1' };
   const restoreDb = replaceCachedModule(dbPath, {
     getSetting: key => settings[key] ?? null,
-    getStats: () => ({ totalArticles: 12 }),
+    getStats: () => ({ totalArticles: 12, lastArticle: { content_md: '不要输出正文' }, internal: 'hidden' }),
+    getPersistenceStatus: () => ({ status: 'ok', recovered: false }),
     recordAnalytics: () => {},
     getPageBySlug: () => null,
   });
@@ -278,6 +279,7 @@ test('health endpoint stays available and exposes only safe Agent switch state',
 
     assert.equal(payload.status, 'ok');
     assert.deepEqual(payload.stats, { totalArticles: 12 });
+    assert.deepEqual(payload.storage, { status: 'ok', recovered: false });
     assert.deepEqual(payload.agent, { enabled: false, autoLoopEnabled: false });
     assert.deepEqual(Object.keys(payload.agent).sort(), ['autoLoopEnabled', 'enabled']);
   } finally {

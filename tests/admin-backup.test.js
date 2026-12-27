@@ -1,5 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { initTestDb } = require('./helpers/temp-db');
 
 const db = require('../db/database');
 const { extractZip } = require('../utils/zip-store');
@@ -16,7 +17,7 @@ function clone(value) {
 }
 
 async function withDbSnapshot(fn) {
-  await db.initDb();
+  await initTestDb();
   const target = db.getDb();
   const snapshot = clone(target);
   try {

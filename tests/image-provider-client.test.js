@@ -1,5 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { initTestDb } = require('./helpers/temp-db');
 
 function pngBase64(width = 1024, height = 768, payloadSize = 32000) {
   const buffer = Buffer.alloc(payloadSize, 17);
@@ -258,7 +259,7 @@ test('image provider ranking downgrades active cooldowns and probes after cooldo
 test('system image provider failures cool down instead of disabling providers', async () => {
   const db = require('../db/database');
   const { markImageProviderFailure, markImageProviderSuccess } = require('../ai/article-image');
-  await db.initDb();
+  await initTestDb();
   const snapshot = JSON.parse(JSON.stringify(db.getDb()));
 
   try {
