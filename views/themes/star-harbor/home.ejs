@@ -5,7 +5,7 @@
 </head>
 <body class="sh-body">
   <%- include('partials/header') %>
-  <main>
+  <main id="main-content" tabindex="-1">
     <%
       var safeFeatured = typeof featured !== 'undefined' && featured ? featured : [];
       var safeLatest = typeof latest !== 'undefined' && latest ? latest : [];
@@ -111,6 +111,5 @@
     </section>
   </main>
   <%- include('partials/footer') %>
-  <script src="/js/analytics.js"></script>
 </body>
 </html>

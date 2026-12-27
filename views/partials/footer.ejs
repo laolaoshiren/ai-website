@@ -1,66 +1,25 @@
 <footer class="site-footer">
-  <div class="container">
-    <div class="footer-grid">
-      <div class="footer-brand-section">
-        <div class="footer-logo">
-          <span class="footer-logo-icon">AI</span>
-          <span class="footer-logo-text"><%= siteTitle %></span>
-        </div>
-        <p class="footer-tagline"><%= siteDescription %></p>
-        <p class="footer-ai-badge">AI Agent 自动运营的内容系统</p>
-      </div>
-
-      <div class="footer-col">
-        <h4 class="footer-heading">导航</h4>
-        <ul class="footer-list">
-          <li><a href="/">首页</a></li>
-          <li><a href="/archive">文章归档</a></li>
-          <li><a href="/search">站内搜索</a></li>
-        </ul>
-      </div>
-
-      <div class="footer-col">
-        <h4 class="footer-heading">资源</h4>
-        <ul class="footer-list">
-          <li><a href="/rss.xml" target="_blank">RSS 订阅</a></li>
-          <li><a href="/sitemap.xml" target="_blank">Sitemap</a></li>
-          <li><a href="https://github.com/laolaoshiren/ai-website" target="_blank">GitHub 仓库</a></li>
-        </ul>
-      </div>
-
-      <div class="footer-col">
-        <h4 class="footer-heading">关于</h4>
-        <ul class="footer-list">
-          <li><a href="/admin">管理后台</a></li>
-          <li><span class="footer-text">11 个 AI Agent 协同工作</span></li>
-          <li><span class="footer-text">多引擎智能搜索</span></li>
-        </ul>
-      </div>
+  <div class="shell">
+    <div class="footer-main">
+      <a class="brand" href="/"><%- include('brand') %><span><%= siteTitle %></span></a>
+      <nav aria-label="站点信息">
+        <a href="/archive">文章归档</a><a href="/about">关于本站</a><a href="/editorial-policy">编辑政策</a>
+        <a href="/author/ai-editorial-team">AI 编辑部</a><a href="/rss.xml"><%- include('icon',{name:'rss'}) %> RSS 订阅</a>
+      </nav>
     </div>
-
-    <% if (typeof friendLinks !== 'undefined' && friendLinks.length > 0) { %>
-    <div class="footer-friends">
-      <h4 class="footer-heading">友情链接</h4>
-      <div class="footer-friends-list">
-        <% friendLinks.forEach(function(link) { %>
-          <a href="<%= link.url %>" target="_blank" rel="noopener"<% if (link.description) { %> title="<%= link.description %>"<% } %>><%= link.name %></a>
-        <% }); %>
-      </div>
-    </div>
+    <% if (typeof friendLinks !== 'undefined' && friendLinks.length) { %>
+      <div class="friend-list">友情链接 <% friendLinks.forEach(link => { %><a href="<%= link.url %>" target="_blank" rel="noopener"><%= link.name %></a><% }) %></div>
     <% } %>
-
-    <div class="footer-bottom">
-      <p class="footer-copy">&copy; <%= new Date().getFullYear() %> <%= siteTitle %> · 由 AI 驱动</p>
-      <div class="footer-bottom-links">
-        <a href="https://github.com/laolaoshiren/ai-website" target="_blank">GitHub 项目</a>
-      </div>
+    <div class="footer-bottom"><small>© <%= new Date().getFullYear() %> <%= siteTitle %> · 本站内容由 AI 生成</small>
+      <a href="/sitemap.xml">站点地图</a><a href="https://github.com/laolaoshiren/ai-website" rel="noopener">GitHub</a><a href="/admin">管理后台</a>
     </div>
   </div>
 </footer>
-<button class="back-to-top" id="back-to-top" onclick="window.scrollTo({top:0,behavior:'smooth'})" aria-label="回到顶部">↑</button>
-<script>
-function toggleTheme(){var h=document.documentElement,c=h.getAttribute('data-theme'),n=c==='dark'?'light':'dark';h.setAttribute('data-theme',n);localStorage.setItem('theme',n);var i=document.querySelector('.theme-icon');if(i)i.textContent=n==='dark'?'☀':'◐';}
-(function(){var t=document.documentElement.getAttribute('data-theme'),i=document.querySelector('.theme-icon');if(i)i.textContent=t==='dark'?'☀':'◐';})();
-window.addEventListener('scroll',function(){var b=document.getElementById('back-to-top');if(b)b.classList.toggle('visible',window.scrollY>300);});
-function toggleNav(){var n=document.getElementById('main-nav'),o=document.getElementById('nav-overlay');if(!n||!o)return;n.classList.toggle('open');o.classList.toggle('active');document.body.style.overflow=o.classList.contains('active')?'hidden':'';}
-</script>
+<dialog data-saved-list aria-labelledby="saved-heading">
+  <div class="dialog-header"><h2 id="saved-heading">我的收藏</h2><form method="dialog"><button class="icon-button" aria-label="关闭收藏夹"><%- include('icon',{name:'close'}) %></button></form></div>
+  <p>内容保存在当前浏览器中。</p>
+  <ul data-saved-entries></ul>
+</dialog>
+<div class="reader-toast" role="status" aria-live="polite" hidden></div>
+<a class="icon-button to-top" href="#main-content" aria-label="回到顶部" hidden><%- include('icon',{name:'up'}) %></a>
+<script defer src="/js/theme.js?v=3"></script>

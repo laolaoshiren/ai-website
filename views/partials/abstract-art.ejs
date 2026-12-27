@@ -1,0 +1,10 @@
+<svg class="abstract-art" viewBox="0 0 800 440" preserveAspectRatio="xMidYMid slice" aria-hidden="true" fill="none">
+  <rect width="800" height="440" fill="currentColor"/>
+  <g stroke="white" stroke-width="1.5" stroke-opacity=".76">
+    <% for (let line=0; line<52; line++) { %>
+      <path d="M-30 <%= 110+line*5 %> C 170 <%= -220+line*13 %> 235 <%= 780-line*13 %> 421 <%= 210+line*3 %> S 688 <%= -150+line*14 %> 830 <%= 180+line*6 %>"/>
+    <% } %>
+  </g>
+  <circle cx="577" cy="225" r="138" stroke="#fff" stroke-opacity=".65"/>
+  <circle cx="576" cy="87" r="9" fill="#fff"/>
+</svg>

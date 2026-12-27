@@ -5,7 +5,7 @@
 </head>
 <body class="ap-body">
   <%- include('partials/header') %>
-  <main>
+  <main id="main-content" tabindex="-1">
     <%
       var lead = (featured && featured[0]) || (latest && latest[0]) || null;
       var rail = latest ? latest.filter(function(item) { return !lead || item.slug !== lead.slug; }).slice(0, 4) : [];
@@ -117,7 +117,6 @@
     </section>
   </main>
   <%- include('partials/footer') %>
-  <script src="/js/analytics.js"></script>
 </body>
 </html>
 

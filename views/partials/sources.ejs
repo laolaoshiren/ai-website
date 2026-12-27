@@ -1,0 +1,27 @@
+<%
+  const sourceItems = [];
+  let details = [];
+  try {
+    details = typeof article.source_urls === 'string' ? JSON.parse(article.source_urls) : article.source_urls;
+    if (!Array.isArray(details)) details = [];
+  } catch { details = []; }
+  for (const source of (typeof articleSources !== 'undefined' && articleSources || [])) {
+    try {
+      const address = new URL(source);
+      if (!['https:', 'http:'].includes(address.protocol) || address.username || address.password) continue;
+      const item = details.find(row => row && row.url === source);
+      sourceItems.push({ href: address.href, domain: address.hostname.replace(/^www\./,''), title: item && item.title && item.title !== source ? item.title : '' });
+    } catch {}
+  }
+%>
+<% if (sourceItems.length) { %>
+  <section class="reference-block" id="sources">
+    <h2>参考来源 <small><%= sourceItems.length %></small></h2>
+    <ol><% sourceItems.forEach(item => { %>
+      <li><a href="<%= item.href %>" target="_blank" rel="noopener noreferrer">
+        <% if (item.title) { %><span><%= item.title %></span><% } %>
+        <span class="source-domain"><%= item.domain %> ↗</span>
+      </a></li>
+    <% }) %></ol>
+  </section>
+<% } %>

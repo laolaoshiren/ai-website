@@ -1,65 +1,20 @@
-<!DOCTYPE html>
-<html lang="<%= siteLanguage %>">
-<head>
-  <%- include('../partials/seo-head') %>
-  <link rel="stylesheet" href="/css/style.css?v=8">
-</head>
-<body>
-  <%- include('../partials/header') %>
-  <main class="main-content">
-
-    <section class="page-header">
-      <div class="container">
-        <span class="page-kicker">Search</span>
-        <h1 class="page-title">搜索<%= q ? ': ' + q : '' %></h1>
-        <form action="/search" method="get" class="search-page-form">
-          <input type="text" name="q" value="<%= q %>" placeholder="输入关键词搜索..." class="search-page-input">
-          <button type="submit" class="btn btn-primary">搜索</button>
-        </form>
-        <% if (q) { %>
-          <p class="page-desc">
-            共找到 <strong><%= total %></strong> 篇相关文章
-            <% if (pagination.totalItems > 0) { %>
-              ，当前显示第 <%= pagination.startItem %>-<%= pagination.endItem %> 篇
-            <% } %>
-          </p>
-        <% } %>
-      </div>
+<%- include('../partials/reader-top') %>
+<main id="main-content" tabindex="-1" class="shell collection-page">
+  <div class="directory-head">
+    <h1>站内搜索</h1>
+    <form class="query-bar" method="get" action="/search" role="search">
+      <input type="search" name="q" placeholder="搜索标题、摘要或关键词" aria-label="搜索关键词" value="<%= q %>" maxlength="120" required>
+      <button>搜索 <%- include('../partials/icon',{name:'search'}) %></button>
+    </form>
+    <% if (q) { %><p>“<%= q %>” 的搜索结果 · 共 <%= total %> 篇</p><% } %>
+  </div>
+  <% if (!articles.length) { %>
+    <section class="empty-results"><h2><%= q ? '没有找到匹配的文章' : '按栏目浏览' %></h2>
+      <% if (q) { %><p>试试更短的关键词，或从下面的栏目开始。</p><% } %>
+      <div class="topic-tags"><% categories.forEach(cat => { %><a href="/category/<%= encodeURIComponent(cat.slug) %>"><%= cat.name %></a><% }) %></div>
     </section>
-
-    <section class="content-section">
-      <div class="container">
-        <% if (articles.length > 0) { %>
-          <div class="articles-grid">
-            <% articles.forEach(function(article) { %>
-              <%- include('../partials/article-card', { article: article }) %>
-            <% }); %>
-          </div>
-          <%- include('../partials/pagination', { pagination: pagination, itemLabel: '篇', ariaLabel: '搜索结果分页' }) %>
-        <% } else if (q) { %>
-          <div class="empty-state">
-            <p>没有找到与 "<strong><%= q %></strong>" 相关的文章</p>
-            <p>试试其他关键词吧</p>
-          </div>
-        <% } %>
-      </div>
-    </section>
-
-  </main>
-  <%- include('../partials/footer') %>
-  <script src="/js/analytics.js"></script>
-  <script>
-  document.addEventListener('DOMContentLoaded', function() {
-    var observer = new IntersectionObserver(function(entries) {
-      entries.forEach(function(entry, i) {
-        if (entry.isIntersecting) {
-          setTimeout(function() { entry.target.classList.add('visible'); }, i * 80);
-          observer.unobserve(entry.target);
-        }
-      });
-    }, { threshold: 0.1 });
-    document.querySelectorAll('.fade-in').forEach(function(el) { observer.observe(el); });
-  });
-  </script>
-</body>
-</html>
+  <% } %>
+  <% for (const article of articles) { %><%- include('../partials/article-card',{article}) %><% } %>
+  <%- include('../partials/reader-pages') %>
+</main>
+<%- include('../partials/reader-end') %>

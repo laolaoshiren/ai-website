@@ -2,6 +2,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const ejs = require('ejs');
+const { JSDOM } = require('jsdom');
 
 const root = path.join(__dirname, '..');
 
@@ -13,18 +15,29 @@ const themes = [
   { id: 'neo-blog', css: 'neo-blog.css', bodyClass: 'nb-body' },
 ];
 
-test('non-default frontend templates expose a light and dark mode switch contract', () => {
+test('each edition renders its own stylesheet and saves its working theme toggle', async () => {
+  const script = fs.readFileSync(path.join(root, 'public/js/theme.js'), 'utf8');
   for (const theme of themes) {
-    const themeDir = path.join(root, 'views', 'themes', theme.id);
-    const head = fs.readFileSync(path.join(themeDir, 'partials', 'head.ejs'), 'utf8');
-    const header = fs.readFileSync(path.join(themeDir, 'partials', 'header.ejs'), 'utf8');
-    const footer = fs.readFileSync(path.join(themeDir, 'partials', 'footer.ejs'), 'utf8');
+    const template = path.join(root, 'views', 'themes', theme.id, 'home.ejs');
+    const html = await ejs.renderFile(template, {
+      siteTitle: '测试站点', siteDescription: '', siteLanguage: 'zh-CN', currentPath: '/', siteUrl: 'https://example.com',
+      title: '首页', categories: [], featured: [], latest: [], friendLinks: [],
+    });
+    const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'https://example.com', pretendToBeVisual: true });
+    const { document } = dom.window;
+    const initial = document.head.querySelector('script:not([src]):not([type])');
+    dom.window.localStorage.setItem('frontend-theme-mode', 'dark');
+    dom.window.eval(initial.textContent);
+    assert.equal(document.documentElement.dataset.theme, 'dark', theme.id);
+    assert.equal(document.querySelectorAll('script[src^="/js/theme.js"]').length, 1, theme.id);
+    dom.window.eval(script);
+    document.querySelector('[data-theme-mode-toggle]').click();
+    assert.equal(document.documentElement.dataset.theme, 'light', theme.id);
+    assert.equal(dom.window.localStorage.getItem('frontend-theme-mode'), 'light', theme.id);
+    assert.ok(document.querySelector('link[href^="/css/themes/' + theme.css + '"]'));
     const css = fs.readFileSync(path.join(root, 'public', 'css', 'themes', theme.css), 'utf8');
-
-    assert.match(head, /frontend-theme-mode/, `${theme.id} should initialize saved theme mode before paint`);
-    assert.match(header, /data-theme-mode-toggle/, `${theme.id} should render a visible theme mode toggle`);
-    assert.match(footer, /toggleFrontendThemeMode/, `${theme.id} should provide the toggle script`);
-    assert.match(css, new RegExp(`\\[data-theme="dark"\\]\\s+\\.${theme.bodyClass}`), `${theme.id} should style dark mode`);
+    assert.ok(css.includes('[data-theme="dark"] .' + theme.bodyClass));
+    dom.window.close();
   }
 });
 

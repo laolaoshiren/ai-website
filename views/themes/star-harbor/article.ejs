@@ -5,7 +5,8 @@
 </head>
 <body class="sh-body">
   <%- include('partials/header') %>
-  <main>
+  <div class="reading-progress" aria-hidden="true"></div>
+  <main id="main-content" tabindex="-1">
     <%
       var coverImage = article.image_review_status === 'pass' ? article.cover_image : '';
       var publishedAt = article.published_at ? String(article.published_at) : '';
@@ -43,8 +44,15 @@
       </header>
 
       <div class="sh-container sh-article-layout">
-        <div class="sh-prose">
-          <%- article.content_html || '<p>内容加载中。</p>' %>
+        <div class="article-text-wrap">
+          <div class="article-controls">
+            <button class="saved-trigger" data-open-saved>我的收藏</button>
+            <%- include('../../partials/reader-tools') %>
+          </div>
+          <details class="edition-toc" data-toc-compact hidden><summary>文章目录</summary><nav aria-label="文章目录" data-toc></nav></details>
+          <div class="sh-prose" data-article-body>
+            <%- article.content_html || '' %>
+          </div>
         </div>
 
         <aside class="sh-article-side">
@@ -52,16 +60,7 @@
             <span>生成说明</span>
             <p>本文由 AI 自动生成，基于公开信息整理，仅供参考。</p>
           </div>
-          <% if (typeof articleSources !== 'undefined' && articleSources && articleSources.length > 0) { %>
-            <div class="sh-side-block">
-              <span>参考来源</span>
-              <div class="sh-tags">
-                <% articleSources.slice(0, 6).forEach(function(source, index) { %>
-                  <a href="<%= source %>" target="_blank" rel="nofollow noopener">来源 <%= index + 1 %></a>
-                <% }); %>
-              </div>
-            </div>
-          <% } %>
+          <%- include('../../partials/sources') %>
           <% if (article.seo_keywords) { %>
             <div class="sh-side-block">
               <span>关键词</span>

@@ -1,42 +1,14 @@
-<!DOCTYPE html>
-<html lang="<%= siteLanguage %>">
-<head>
-  <%- include('../partials/seo-head') %>
-  <link rel="stylesheet" href="/css/style.css?v=8">
-</head>
-<body>
-  <%- include('../partials/header') %>
-  <main class="main-content">
-
-    <section class="error-page">
-      <div class="container">
-        <div class="error-content">
-          <h1 class="error-code">404</h1>
-          <p class="error-message">页面未找到</p>
-          <p class="error-desc">您访问的页面不存在或已被移除</p>
-          <a href="/" class="btn btn-primary">返回首页</a>
-        </div>
-      </div>
+<%- include('../partials/reader-top') %>
+<main id="main-content" class="shell collection-page" tabindex="-1">
+  <section class="directory-head">
+    <span class="error-number">404</span><h1>找不到这个页面</h1>
+    <p>链接可能已变更，或文章暂时无法访问。</p>
+    <a class="read-link" href="/">返回首页 <%- include('../partials/icon',{name:'arrow'}) %></a>
+  </section>
+  <% if (typeof latest !== 'undefined' && latest.length) { %>
+    <section><div class="section-title"><h2>最新发布</h2></div>
+    <% for (const article of latest) { %><%- include('../partials/article-card',{article}) %><% } %>
     </section>
-
-    <% if (typeof latest !== 'undefined' && latest && latest.length > 0) { %>
-    <section class="content-section">
-      <div class="container">
-        <div class="section-heading centered">
-          <span class="section-kicker">Keep Reading</span>
-          <h2 class="section-title">推荐阅读</h2>
-        </div>
-        <div class="articles-grid">
-          <% latest.forEach(function(article) { %>
-            <%- include('../partials/article-card', { article: article }) %>
-          <% }); %>
-        </div>
-      </div>
-    </section>
-    <% } %>
-
-  </main>
-  <%- include('../partials/footer') %>
-  <script src="/js/analytics.js"></script>
-</body>
-</html>
+  <% } %>
+</main>
+<%- include('../partials/reader-end') %>

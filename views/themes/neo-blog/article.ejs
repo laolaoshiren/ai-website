@@ -15,7 +15,8 @@
     var safeWordCount = typeof wordCount !== 'undefined' ? wordCount : 0;
     var safeReadTime = typeof readTime !== 'undefined' ? readTime : 1;
   %>
-  <main>
+  <div class="reading-progress" aria-hidden="true"></div>
+  <main id="main-content" tabindex="-1">
     <article>
       <header class="nb-article-hero" <%- coverImage ? 'style="--nb-hero-image:url(' + coverImage + ')"' : '' %>>
         <div class="nb-hero-shade"></div>
@@ -43,8 +44,15 @@
       </header>
 
       <div class="nb-container nb-article-layout">
-        <div class="nb-prose">
-          <%- article.content_html || '<p>内容加载中。</p>' %>
+        <div class="article-text-wrap">
+          <div class="article-controls">
+            <button class="saved-trigger" data-open-saved>我的收藏</button>
+            <%- include('../../partials/reader-tools') %>
+          </div>
+          <details class="edition-toc" data-toc-compact hidden><summary>文章目录</summary><nav aria-label="文章目录" data-toc></nav></details>
+          <div class="nb-prose" data-article-body>
+            <%- article.content_html || '' %>
+          </div>
         </div>
 
         <aside class="nb-article-side">
@@ -56,16 +64,7 @@
               <span>阅读：<%= article.view_count || 0 %></span>
             </div>
           </section>
-          <% if (typeof articleSources !== 'undefined' && articleSources && articleSources.length > 0) { %>
-            <section class="nb-widget">
-              <div class="nb-widget-title"><span>参考来源</span></div>
-              <div class="nb-category-cloud">
-                <% articleSources.slice(0, 6).forEach(function(source, index) { %>
-                  <a href="<%= source %>" target="_blank" rel="nofollow noopener">来源 <%= index + 1 %></a>
-                <% }); %>
-              </div>
-            </section>
-          <% } %>
+          <%- include('../../partials/sources') %>
           <% if (article.seo_keywords) { %>
             <section class="nb-widget">
               <div class="nb-widget-title"><span>关键词</span></div>

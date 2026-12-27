@@ -16,7 +16,7 @@
     var sideLatest = safeLatest.slice(0, 6);
     var totalArticleCount = typeof totalArticles !== 'undefined' ? totalArticles : safeLatest.length;
   %>
-  <main class="nb-home-main">
+  <main id="main-content" tabindex="-1" class="nb-home-main">
     <section class="nb-container nb-showcase" id="top">
       <div class="nb-showcase-grid">
         <a class="nb-billboard-card" href="<%= lead ? '/article/' + lead.slug : '/archive' %>" <%- leadImage ? 'style="--nb-card-image:url(' + leadImage + ')"' : '' %>>
@@ -113,6 +113,5 @@
     </section>
   </main>
   <%- include('partials/footer') %>
-  <script src="/js/analytics.js"></script>
 </body>
 </html>

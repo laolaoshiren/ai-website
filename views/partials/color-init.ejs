@@ -1,0 +1,10 @@
+<script>
+(function () {
+  var mode = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  try {
+    var saved = localStorage.getItem('frontend-theme-mode') || localStorage.getItem('theme');
+    if (saved === 'light' || saved === 'dark') mode = saved;
+  } catch (e) {}
+  document.documentElement.setAttribute('data-theme', mode);
+})();
+</script>

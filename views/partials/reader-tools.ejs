@@ -1,0 +1,7 @@
+<div class="reading-tools" data-reader-tools>
+  <div class="type-actions" role="group" aria-label="阅读字号">
+    <button data-text-scale="-1" aria-label="减小字号">A−</button><button data-text-scale="1" aria-label="放大字号">A+</button>
+  </div>
+  <%- include('save-button', { item: article }) %>
+  <button type="button" class="icon-button" data-copy-url aria-label="复制文章链接" title="复制文章链接"><%- include('icon',{name:'link'}) %></button>
+</div>
