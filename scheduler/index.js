@@ -2,7 +2,7 @@
  * 定时任务调度器 v2 - 多 Agent 协同
  */
 const cron = require('node-cron');
-const { getSchedules, updateScheduleLastRun, getPlannedPages, getPageById, claimPlannedPages, releasePageClaim, retryTimeAfterAttempts, recoverExpiredWritingPages, getStats, logAgent, updateAgentStatus, getAIProviders, setSetting } = require('../db/database');
+const { getSchedules, updateScheduleLastRun, getPlannedPages, getPageById, claimPlannedPages, renewPageClaim, releasePageClaim, retryTimeAfterAttempts, recoverExpiredWritingPages, getStats, logAgent, updateAgentStatus, getAIProviders, setSetting } = require('../db/database');
 const { isAIConfigured, getSetting } = require('../config');
 const { logArticleOutcome } = require('./article-outcome');
 const { withAgentLogContext } = require('../ai/agent-log-context');
@@ -34,11 +34,77 @@ function releaseCancelledPageClaim(page) {
     const current = getPageById(page.id);
     if (!current || current.status !== 'writing') return;
     if (page.claimed_by && current.claimed_by !== page.claimed_by) return;
-    releasePageClaim(page.id, { status: 'planned', last_error: '', next_retry_at: null });
+    releasePageClaim(page.id, { status: 'planned', last_error: '', next_retry_at: null }, page);
   } catch {}
 }
 
+// 所有入口共用同一套续约、提交、失败重试和取消规则。
+async function writeClaimedPage(page, epoch, reviewerAction = '审核文章') {
+  let renewTimer;
+  try {
+    assertAIAgentEnabled({ epoch });
+    if (page.claim_id) {
+      if (!renewPageClaim(page)) throw new Error('文章已被重新领取或编辑，跳过过期任务');
+      renewTimer = setInterval(() => {
+        if (!renewPageClaim(page)) clearInterval(renewTimer);
+      }, 10 * 60 * 1000);
+      renewTimer.unref();
+    }
+    const { generateArticle } = require('../ai/writer');
+    const logId = logAgent('writer', '撰写文章', 'running', `撰写: ${page.title}`);
+    const result = await withAgentLogContext(logId, () => generateArticle(page));
+    assertAIAgentEnabled({ epoch });
+    logArticleOutcome(logAgent, page, result, { reviewerAction });
+    return result;
+  } catch (err) {
+    if (isAIAgentDisabledError(err)) {
+      releaseCancelledPageClaim(page);
+    } else {
+      releasePageClaim(page.id, {
+        status: 'planned',
+        last_error: err.message,
+        next_retry_at: retryTimeAfterAttempts(page.attempt_count),
+      }, page);
+      logAgent('writer', '撰写文章', 'failed', `失败: ${page.title} - ${err.message}`, aiErrorMeta(err));
+    }
+    throw err;
+  } finally {
+    if (renewTimer) clearInterval(renewTimer);
+  }
+}
+
+async function runScheduledWriting(workerId, epoch, heartbeat) {
+  let pages = claimPlannedPages(2, workerId, 45);
+  if (!pages.length && !getPlannedPages(1).length) {
+    const { planStructure } = require('../ai/planner');
+    const logId = logAgent('planner', '补充规划', 'running', '待写文章不足，补充规划...');
+    const planned = await withAgentLogContext(logId, () => planStructure());
+    assertAIAgentEnabled({ epoch });
+    logAgent('planner', '补充规划', 'success', `新增 ${planned.articles} 篇计划`, aiMeta(planned));
+    pages = claimPlannedPages(2, workerId, 45);
+  }
+  const results = [];
+  for (const [index, page] of pages.entries()) {
+    try {
+      results.push(await writeClaimedPage(page, epoch));
+    } catch (err) {
+      if (isAIAgentDisabledError(err)) {
+        pages.slice(index + 1).forEach(releaseCancelledPageClaim);
+        throw err;
+      }
+    }
+  }
+  if (heartbeat) {
+    const count = results.filter(item => item.published).length;
+    logAgent('site_manager', '心跳检查', pages.length && !results.length ? 'failed' : 'success',
+      pages.length ? `领取 ${pages.length} 篇，发布 ${count} 篇` : '暂无可领取的文章');
+    return { planned: pages.length, articles: getStats().totalArticles };
+  }
+  return pages.length ? results : { skipped: true };
+}
+
 const AGENT_ROLES = {
+  heartbeat: 'site_manager',
   news_collector: 'news_collector',
   plan_structure: 'planner',
   generate_content: 'writer',
@@ -74,7 +140,6 @@ async function executeTaskInOperation(taskType, operationEpoch) {
   const workerId = `${agentRole}-${taskType}-${Date.now()}`;
   const logId = logAgent(agentRole, taskType, 'running', `开始执行: ${taskType}`);
   updateAgentStatus(agentRole, 'working', taskType);
-  const startTime = Date.now();
 
   try {
     return await withAgentLogContext(logId, async () => {
@@ -96,41 +161,10 @@ async function executeTaskInOperation(taskType, operationEpoch) {
         logAgent('planner', '结构规划', 'success', `完成: ${result.categories} 个栏目, ${result.articles} 篇计划`, aiMeta(result));
         break;
       }
-      case 'generate_content': {
-        let pages = claimPlannedPages(2, workerId, 45);
-        const planned = pages;
-        if (planned.length === 0) {
-          const { planStructure } = require('../ai/planner');
-          const plannerLogId = logAgent('planner', '补充规划', 'running', '待写文章不足，补充规划...');
-          await withAgentLogContext(plannerLogId, () => planStructure());
-          assertAIAgentEnabled({ epoch: operationEpoch });
-          pages = claimPlannedPages(2, workerId, 45);
-          const newPlanned = pages;
-          if (newPlanned.length === 0) { result = { skipped: true }; break; }
-        }
-        const { generateArticle } = require('../ai/writer');
-        const results = [];
-        for (let pageIndex = 0; pageIndex < pages.length; pageIndex += 1) {
-          const page = pages[pageIndex];
-          try {
-            const writerLogId = logAgent('writer', '撰写文章', 'running', `撰写: ${page.title}`);
-            const r = await withAgentLogContext(writerLogId, () => generateArticle(page));
-            assertAIAgentEnabled({ epoch: operationEpoch });
-            logAgent('reviewer', '审核文章', 'running', `审核: ${r.title}`);
-            logArticleOutcome(logAgent, page, r, { reviewerAction: '审核文章' });
-            results.push(r);
-          } catch (err) {
-            if (isAIAgentDisabledError(err)) {
-              pages.slice(pageIndex).forEach(releaseCancelledPageClaim);
-              throw err;
-            }
-            releasePageClaim(page.id, { status: 'planned', last_error: err.message, next_retry_at: retryTimeAfterAttempts(page.attempt_count) });
-            logAgent('writer', '撰写文章', 'failed', `失败: ${page.title} - ${err.message}`, aiErrorMeta(err));
-          }
-        }
-        result = results;
+      case 'generate_content':
+      case 'heartbeat':
+        result = await runScheduledWriting(workerId, operationEpoch, taskType === 'heartbeat');
         break;
-      }
       case 'seo_update': {
         const { updateSEO } = require('../ai/seo-agent');
         const seoLogId = logAgent('seo_expert', 'SEO优化', 'running', '正在更新 Sitemap 和 SEO 文件...');
@@ -172,51 +206,6 @@ async function executeTaskInOperation(taskType, operationEpoch) {
         result = { source: rankings.source, models: rankings.models.length, updated_at: rankings.updated_at };
         break;
       }
-      case 'heartbeat': {
-        // 心跳任务：检查内容是否充足，不足则自动规划+生成
-        let planned = claimPlannedPages(2, workerId, 45);
-        const stats = getStats();
-
-        // 如果没有待写文章，先触发规划器创建新计划
-        if (planned.length === 0) {
-          logAgent('site_manager', '心跳检查', 'running', '待写文章为 0，触发内容规划...');
-          try {
-            const { planStructure } = require('../ai/planner');
-            const planResult = await withAgentLogContext(logId, () => planStructure());
-            assertAIAgentEnabled({ epoch: operationEpoch });
-            logAgent('planner', '补充规划', 'success', `新增 ${planResult.articles} 篇计划`, aiMeta(planResult));
-            planned = claimPlannedPages(2, workerId, 45);
-          } catch (err) {
-            if (isAIAgentDisabledError(err)) throw err;
-            logAgent('planner', '补充规划', 'failed', err.message, aiErrorMeta(err));
-          }
-        }
-
-        if (planned.length > 0) {
-          logAgent('site_manager', '心跳检查', 'running', `发现 ${planned.length} 篇待写文章，自动补充`);
-          const { generateArticle } = require('../ai/writer');
-          for (let pageIndex = 0; pageIndex < planned.length; pageIndex += 1) {
-            const page = planned[pageIndex];
-            try {
-              const writerLogId = logAgent('writer', '撰写文章', 'running', `撰写: ${page.title}`);
-              const r = await withAgentLogContext(writerLogId, () => generateArticle(page));
-              assertAIAgentEnabled({ epoch: operationEpoch });
-              logArticleOutcome(logAgent, page, r, { reviewerAction: '审核文章' });
-            } catch (err) {
-              if (isAIAgentDisabledError(err)) {
-                planned.slice(pageIndex).forEach(releaseCancelledPageClaim);
-                throw err;
-              }
-              releasePageClaim(page.id, { status: 'planned', last_error: err.message, next_retry_at: retryTimeAfterAttempts(page.attempt_count) });
-              logAgent('writer', '撰写文章', 'failed', `失败: ${page.title} - ${err.message}`, aiErrorMeta(err));
-            }
-          }
-        } else {
-          logAgent('site_manager', '心跳检查', 'success', `文章充足 (${stats.totalArticles}篇)，等待下次检查`);
-        }
-        result = { planned: planned.length, articles: stats.totalArticles };
-        break;
-      }
       case 'seo_expert_audit': {
         const { runSEOExpert } = require('../ai/seo-expert');
         result = await runSEOExpert();
@@ -234,7 +223,6 @@ async function executeTaskInOperation(taskType, operationEpoch) {
     }
 
     assertAIAgentEnabled({ epoch: operationEpoch });
-    const duration = Date.now() - startTime;
     updateAgentStatus(agentRole, 'idle', null);
     return result;
     });
@@ -386,7 +374,6 @@ async function coldStartInOperation(operationEpoch) {
 
   // 2. 批量生成文章（8篇，并发3路加速）
   const planned = claimPlannedPages(8, `cold-start-${Date.now()}`, 60);
-  const { generateArticle } = require('../ai/writer');
   const CONCURRENCY = 3;
   let generated = 0;
   let failed = 0;
@@ -394,23 +381,7 @@ async function coldStartInOperation(operationEpoch) {
   for (let i = 0; i < planned.length; i += CONCURRENCY) {
     const batch = planned.slice(i, i + CONCURRENCY);
     const results = await Promise.allSettled(
-      batch.map(async (page) => {
-        const writerLogId = logAgent('writer', '撰写文章', 'running', `撰写: ${page.title}`);
-        try {
-          const result = await withAgentLogContext(writerLogId, () => generateArticle(page));
-          assertAIAgentEnabled({ epoch: operationEpoch });
-          logArticleOutcome(logAgent, page, result, { reviewerAction: '审核发布' });
-          return result;
-        } catch (err) {
-          if (isAIAgentDisabledError(err)) {
-            releaseCancelledPageClaim(page);
-            throw err;
-          }
-          releasePageClaim(page.id, { status: 'planned', last_error: err.message, next_retry_at: retryTimeAfterAttempts(page.attempt_count) });
-          logAgent('writer', '撰写文章', 'failed', `失败: ${page.title} - ${err.message}`, aiErrorMeta(err));
-          throw err;
-        }
-      })
+      batch.map(page => writeClaimedPage(page, operationEpoch, '审核发布'))
     );
     const cancellation = results.find(result => (
       result.status === 'rejected' && isAIAgentDisabledError(result.reason)
@@ -459,6 +430,7 @@ async function coldStartInOperation(operationEpoch) {
 let rageModeActive = false;
 let rageModeTimer = null;
 let rageModeLevel = null;
+let rageCycleRunning = false;
 
 function stopScheduler() {
   const wasActive = schedulerActive
@@ -524,13 +496,14 @@ function startRageMode(level = 3) {
 
   let cycleCount = 0;
 
-  rageModeTimer = setInterval(async () => {
-    if (!rageModeActive) return;
+  const timer = setInterval(async () => {
+    if (!rageModeActive || timer !== rageModeTimer || rageCycleRunning) return;
     if (!isAutomationRunnable()) {
       stopScheduler();
       return;
     }
 
+    rageCycleRunning = true;
     try {
       await runAIAgentOperation(async () => {
         assertAIAgentEnabled({ epoch: rageEpoch });
@@ -545,6 +518,10 @@ function startRageMode(level = 3) {
             const plannerLogId = logAgent('planner', '狂暴规划', 'running', `第 ${cycleCount} 轮：补充规划...`);
             await withAgentLogContext(plannerLogId, () => planStructure());
             assertAIAgentEnabled({ epoch: rageEpoch });
+            if (timer !== rageModeTimer) {
+              planned.forEach(releaseCancelledPageClaim);
+              return;
+            }
             const additional = claimPlannedPages(concurrency - planned.length, workerId, 45);
             planned = [...planned, ...additional];
           } catch (err) {
@@ -563,27 +540,8 @@ function startRageMode(level = 3) {
 
         // 并发写文章
         logAgent('site_manager', '狂暴模式', 'running', `第 ${cycleCount} 轮：${planned.length} 路并发写作`);
-        const { generateArticle } = require('../ai/writer');
-
         const results = await Promise.allSettled(
-          planned.map(async (page) => {
-            const writerId = Math.floor(Math.random() * 100);
-            const writerLogId = logAgent('writer', `写手#${writerId}`, 'running', `撰写: ${page.title.slice(0, 30)}`);
-            try {
-              const r = await withAgentLogContext(writerLogId, () => generateArticle(page));
-              assertAIAgentEnabled({ epoch: rageEpoch });
-              logArticleOutcome(logAgent, page, r, { reviewerAction: '审核' });
-              return r;
-            } catch (err) {
-              if (isAIAgentDisabledError(err)) {
-                releaseCancelledPageClaim(page);
-                throw err;
-              }
-              releasePageClaim(page.id, { status: 'planned', last_error: err.message, next_retry_at: retryTimeAfterAttempts(page.attempt_count) });
-              logAgent('writer', `写手#${writerId}`, 'failed', err.message.slice(0, 60), aiErrorMeta(err));
-              throw err;
-            }
-          })
+          planned.map(page => writeClaimedPage(page, rageEpoch, '审核'))
         );
 
         const cancellation = results.find(result => (
@@ -602,8 +560,11 @@ function startRageMode(level = 3) {
       if (!isAIAgentDisabledError(err)) {
         console.error(`狂暴模式第 ${cycleCount} 轮失败:`, err.message);
       }
+    } finally {
+      rageCycleRunning = false;
     }
   }, CYCLE_INTERVAL);
+  rageModeTimer = timer;
 
   return true;
 }

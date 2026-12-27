@@ -11,6 +11,7 @@
  *   - F) event_type 白名单校验
  */
 const path = require('path');
+const { randomUUID } = require('node:crypto');
 const { createJsonStore } = require('./json-store');
 
 const DB_PATH = path.join(__dirname, '..', 'data', 'db.json');
@@ -379,11 +380,9 @@ function recoverExpiredWritingPages(reason = 'maintenance') {
 
     for (const page of getDb().pages) {
       if (page.status !== 'writing') continue;
-      if (!page.lock_expires_at || page.lock_expires_at > nowStr) continue;
+      if (page.lock_expires_at && page.lock_expires_at > nowStr) continue;
       page.status = 'planned';
-      page.claimed_by = null;
-      page.claimed_at = null;
-      page.lock_expires_at = null;
+      clearPageClaim(page);
       page.next_retry_at = null;
       page.last_error = `expired_writing_lock:${reason}`;
       page.updated_at = nowStr;
@@ -668,7 +667,7 @@ function claimPlannedPages(limit = 5, workerId = 'agent', lockMinutes = 30) {
     const candidates = getDb().pages
       .filter(p =>
         p.status === 'planned' ||
-        (p.status === 'writing' && p.lock_expires_at && p.lock_expires_at <= nowStr)
+        (p.status === 'writing' && (!p.lock_expires_at || p.lock_expires_at <= nowStr))
       )
       .filter(p => !p.next_retry_at || p.next_retry_at <= nowStr)
       .sort((a, b) => (a.created_at || '').localeCompare(b.created_at || ''))
@@ -676,6 +675,7 @@ function claimPlannedPages(limit = 5, workerId = 'agent', lockMinutes = 30) {
 
     for (const page of candidates) {
       page.status = 'writing';
+      page.claim_id = randomUUID();
       page.claimed_by = workerId;
       page.claimed_at = nowStr;
       page.lock_expires_at = expiresAt;
@@ -687,14 +687,35 @@ function claimPlannedPages(limit = 5, workerId = 'agent', lockMinutes = 30) {
   });
 }
 
-function releasePageClaim(id, updates = {}) {
+function clearPageClaim(page) {
+  page.claim_id = null;
+  page.claimed_by = null;
+  page.claimed_at = null;
+  page.lock_expires_at = null;
+}
+
+// 同一写手可以多次领取同一篇文章，必须核对每次领取的唯一标识。
+function currentPageClaim(claim) {
+  if (!claim?.claim_id) return null;
+  const page = getDb().pages.find(p => p.id === claim.id);
+  return page?.status === 'writing' && page.claim_id === claim.claim_id &&
+    page.claimed_by === claim.claimed_by && page.lock_expires_at > now() ? page : null;
+}
+
+function renewPageClaim(claim, minutes = 45) {
+  const page = currentPageClaim(claim);
+  if (!page) return false;
+  page.lock_expires_at = timeAfterMinutes(minutes);
+  scheduleSave();
+  return true;
+}
+
+function releasePageClaim(id, updates = {}, claim) {
   return withLock(() => {
-    const page = getDb().pages.find(p => p.id === id);
-    if (!page) return null;
+    const page = currentPageClaim(claim);
+    if (!page || page.id !== id) return null;
     Object.assign(page, updates);
-    page.claimed_by = null;
-    page.claimed_at = null;
-    page.lock_expires_at = null;
+    clearPageClaim(page);
     page.updated_at = now();
     scheduleSave();
     return enrichPage(page);
@@ -735,6 +756,7 @@ function updatePage(id, updates) {
   return withLock(() => {
     const page = getDb().pages.find(p => p.id === id);
     if (page) {
+      if (page.status === 'writing' && updates.status && updates.status !== 'writing') clearPageClaim(page);
       Object.assign(page, updates);
       page.category_id = resolveRequiredCategoryId(page.category_id);
       page.updated_at = now();
@@ -919,7 +941,7 @@ module.exports = {
   getSetting, setSetting, getAllSettings,
   logAgent, updateAgentLogMeta, updateAgentStatus, getAgentLogs, getAgentStatuses,
   getCategories, getCategoryBySlug, getCategoryById, upsertCategory, addCategory, updateCategory, deleteCategory,
-  getPublishedPages, getPageBySlug, getPageById, getAllPages, getPlannedPages, claimPlannedPages, releasePageClaim, retryTimeAfterAttempts, repairExistingPageCategories, recoverExpiredWritingPages, repairPublishedContentQuality, insertPage, updatePage, deletePage,
+  getPublishedPages, getPageBySlug, getPageById, getAllPages, getPlannedPages, claimPlannedPages, renewPageClaim, releasePageClaim, retryTimeAfterAttempts, repairExistingPageCategories, recoverExpiredWritingPages, repairPublishedContentQuality, insertPage, updatePage, deletePage,
   enrichPage, getStats,
   recordAnalytics, getAnalyticsSummary,
   getSchedules, updateScheduleLastRun, getScheduleByType, addSchedule, updateSchedule, deleteSchedule,

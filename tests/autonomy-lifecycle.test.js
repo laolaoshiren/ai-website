@@ -99,7 +99,7 @@ test('releasePageClaim clears writing ownership and keeps retry scheduling', () 
     status: 'planned',
     last_error: 'temporary failure',
     next_retry_at: retryAt,
-  });
+  }, claimed);
 
   const page = db.getPageById(pageId);
   assert.equal(page.status, 'planned');
@@ -108,6 +108,38 @@ test('releasePageClaim clears writing ownership and keeps retry scheduling', () 
   assert.equal(page.lock_expires_at, null);
   assert.equal(page.last_error, 'temporary failure');
   assert.equal(page.next_retry_at, retryAt);
+});
+
+test('a late writer cannot publish, renew or release a page reclaimed by the same worker', () => {
+  resetPages();
+  const id = db.insertPage({ slug: 'late-commit', title: 'Original', status: 'planned' });
+  const [first] = db.claimPlannedPages(1, 'same-worker');
+  db.updatePage(id, { lock_expires_at: '2000-01-01 00:00:00' });
+  assert.equal(db.releasePageClaim(id, { status: 'published', title: 'Stale' }, first), null);
+  const [second] = db.claimPlannedPages(1, 'same-worker');
+  assert.notEqual(first.claim_id, second.claim_id);
+  assert.equal(db.renewPageClaim(first), false);
+  assert.equal(db.releasePageClaim(id, { status: 'planned', last_error: 'stale error' }, first), null);
+  assert.equal(db.releasePageClaim(id, { status: 'published' }), null);
+  assert.equal(db.getPageById(id).title, 'Original');
+  assert.equal(db.getPageById(id).status, 'writing');
+  assert.equal(db.renewPageClaim(second), true);
+  assert.equal(db.releasePageClaim(id, { status: 'published', title: 'Current' }, second).title, 'Current');
+  assert.equal(db.getPageById(id).claim_id, null);
+  assert.equal(db.releasePageClaim(id, { status: 'planned' }, second), null);
+});
+
+test('a manual status change invalidates the outstanding write and missing leases are recoverable', () => {
+  resetPages();
+  const id = db.insertPage({ slug: 'edited', title: 'Original', status: 'planned' });
+  const [claim] = db.claimPlannedPages(1, 'writer');
+  db.updatePage(id, { status: 'draft', title: 'Edited' });
+  assert.equal(db.releasePageClaim(id, { status: 'published', title: 'Stale' }, claim), null);
+  assert.equal(db.getPageById(id).title, 'Edited');
+  assert.equal(db.getPageById(id).claimed_by, null);
+  const orphan = db.insertPage({ slug: 'orphan-lock', title: 'No expiry', status: 'writing' });
+  assert.equal(db.recoverExpiredWritingPages('test'), 1);
+  assert.equal(db.getPageById(orphan).status, 'planned');
 });
 
 test('recovers expired writing locks back to the planned queue in bulk', () => {

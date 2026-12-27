@@ -168,7 +168,7 @@ function logArticleImageOutcome(logAgent, article = {}, imageResult = {}, fallba
 async function generateArticle(page) {
   const operationEpoch = getAIAgentRuntimeEpoch();
   assertAIAgentEnabled({ epoch: operationEpoch });
-  const { getPublishedPages, updatePage, getPageById, getCategories, getImageProviders, logAgent, retryTimeAfterAttempts } = require('../db/database');
+  const { getPublishedPages, releasePageClaim, getCategories, getImageProviders, logAgent, retryTimeAfterAttempts } = require('../db/database');
 
   let category = null;
   if (page.category_id) {
@@ -265,7 +265,7 @@ async function generateArticle(page) {
 
   const now = new Date().toLocaleString('sv-SE', { timeZone: 'Asia/Shanghai' }).replace('T', ' ');
   assertAIAgentEnabled({ epoch: operationEpoch });
-  updatePage(page.id, {
+  const saved = releasePageClaim(page.id, {
     title: finalData.title || page.title,
     summary: finalData.summary || page.summary,
     content_md: finalData.content_md || '',
@@ -283,9 +283,6 @@ async function generateArticle(page) {
     published_at: prepared.publishable ? now : null,
     next_retry_at: prepared.publishable ? null : retryTimeAfterAttempts(page.attempt_count),
     last_error: prepared.publishable ? null : 'style_check_failed',
-    claimed_by: null,
-    claimed_at: null,
-    lock_expires_at: null,
     ai_mode: aiMeta.ai_mode,
     ai_provider: provider || '',
     ai_model: model || '',
@@ -295,11 +292,12 @@ async function generateArticle(page) {
     ai_moa_error: aiMeta.moa_error || null,
     ...prepared.meta,
     ...imageUpdates,
-  });
+  }, page);
+  if (!saved) throw new Error('写作任务已过期或文章已变更，忽略旧结果');
   if (prepared.publishable) {
     try {
       const { queueArticleIndexSubmission } = require('../utils/search-engine-submit');
-      queueArticleIndexSubmission(getPageById(page.id), { reason: 'writer_publish' });
+      queueArticleIndexSubmission(saved, { reason: 'writer_publish' });
     } catch (err) {
       logAgent('seo_expert', '搜索引擎推送', 'failed', `入队失败: ${(finalData.title || page.title)} - ${err.message}`);
     }
