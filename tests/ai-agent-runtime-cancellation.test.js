@@ -295,12 +295,15 @@ test('rage replenishment keeps the first claims and releases every claim on canc
     const cycle = rageCycle();
     await new Promise(resolve => setImmediate(resolve));
     const idsBeforeCancellation = startedIds.slice();
+    // 第二个计时器触发时第一批仍在等待模型，不能再领一批或重复补充规划。
+    const overlap = rageCycle();
+    await new Promise(resolve => setImmediate(resolve));
 
     settings.ai_agent_enabled = '0';
     control.stopAIAgentRuntime();
     settings.ai_agent_enabled = '1';
     control.resumeAIAgentRuntime();
-    await cycle;
+    await Promise.all([cycle, overlap]);
 
     assert.deepEqual(claimLimits, [3, 2]);
     assert.deepEqual(
