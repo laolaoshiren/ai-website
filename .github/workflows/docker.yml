@@ -26,7 +26,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 24
           cache: npm
 
       - name: Install dependencies
@@ -55,6 +55,7 @@ jobs:
         uses: docker/setup-buildx-action@v3
 
       - name: Build and push
+        id: build
         uses: docker/build-push-action@v6
         with:
           context: .
@@ -65,3 +66,18 @@ jobs:
             APP_REVISION=${{ github.sha }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      - name: Smoke test the published image by digest
+        timeout-minutes: 3
+        env:
+          IMAGE: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}@${{ steps.build.outputs.digest }}
+        run: |
+          set -euo pipefail
+          container=$(docker run --detach --rm --network none "$IMAGE")
+          trap 'docker stop "$container" >/dev/null || true' EXIT
+          test "$(docker exec "$container" cat /app/.build-revision)" = "$GITHUB_SHA"
+          docker exec "$container" curl -fsS --retry 15 --retry-connrefused --retry-delay 1 \
+            --max-time 5 http://127.0.0.1:3000/api/health
+          docker exec "$container" curl -fsS --max-time 5 http://127.0.0.1:3000/ -o /dev/null
+          docker exec "$container" test -s /app/data/db.json.recovery
+          docker exec "$container" node -e "require('./ai/utils').createDOMPurify().sanitize('<p>ok</p>')"
