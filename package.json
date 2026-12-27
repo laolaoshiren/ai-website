@@ -13,6 +13,7 @@
     "dompurify": "^3.5.2",
     "ejs": "^3.1.10",
     "express": "^4.22.3",
+    "google-auth-library": "^11.4.1",
     "helmet": "^8.2.0",
     "jsdom": "^31.3.0",
     "marked": "^15.0.0",

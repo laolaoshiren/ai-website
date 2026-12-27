@@ -48,7 +48,8 @@ test('article indexability blocks weak generated pages and keeps strong articles
   assert.equal(evaluateArticleIndexability(good, { allArticles }).indexable, true);
   const weakResult = evaluateArticleIndexability(weak, { allArticles });
   assert.equal(weakResult.indexable, false);
-  assert.ok(weakResult.reasons.includes('weak_slug'));
+  assert.ok(weakResult.warnings.includes('short_slug'));
+  assert.ok(evaluateArticleIndexability(article({ slug: 'bad/path' })).reasons.includes('weak_slug'));
   assert.ok(weakResult.reasons.includes('thin_content'));
 
   const duplicateResult = evaluateArticleIndexability(duplicate, { allArticles });

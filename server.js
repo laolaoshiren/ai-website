@@ -65,9 +65,9 @@ app.get('/favicon.svg', (req, res) => {
 });
 
 app.use((req, res) => {
-  const { getPublishedPages } = require('./db/database');
+  const { getPublicationCatalog } = require('./utils/publication');
   const { renderFrontendPage } = require('./routes/frontend-theme');
-  let latest = getPublishedPages(4);
+  let latest = getPublicationCatalog().articles.slice(0, 4);
   try { latest = require('./ai/article-image').prepareArticlesForView(latest); } catch {}
   renderFrontendPage(res.status(404), '404', { title: '页面未找到', latest });
 });

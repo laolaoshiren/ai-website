@@ -297,6 +297,8 @@ router.use((req, res, next) => {
   next();
 });
 
+require('./admin-indexing').registerIndexing(router, requireCsrf);
+
 // ============ 登录页面 ============
 router.get('/login', (req, res) => {
   const admin = db.getAdmin();
@@ -446,6 +448,14 @@ router.get('/settings', (req, res) => {
 
 router.post('/settings', requireCsrf, (req, res) => {
   try {
+    if (req.body.site_url !== undefined) {
+      let url;
+      try { url = new URL(String(normalizeSettingValue(req.body.site_url))); } catch {}
+      if (!url || !/^https?:$/.test(url.protocol) || url.username || url.password || url.pathname !== '/' || url.search || url.hash) {
+        return res.redirect('/admin/settings?error=' + encodeURIComponent('网站地址需为完整的站点根网址，例如 https://example.com'));
+      }
+      req.body.site_url = url.origin;
+    }
     const fields = [
       'site_title', 'site_description', 'site_theme', 'site_direction', 'site_language', 'site_url',
       'tavily_api_key',
@@ -468,6 +478,7 @@ router.post('/settings', requireCsrf, (req, res) => {
     }
     if (!db.getSetting('indexnow_key')) require('../utils/search-engine-submit').getOrCreateIndexNowKey(db);
     refreshConfig();
+    require('../utils/search-engine-submit').resumeIndexQueue();
     if (shouldRefreshVision) queueVisionCapabilityRefresh();
     res.redirect('/admin/settings?success=1');
   } catch (err) { res.redirect('/admin/settings?error=' + encodeURIComponent(err.message)); }

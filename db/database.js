@@ -21,6 +21,12 @@ let saveTimer = null;
 let activeSave = null;
 let dirty = false;
 let saveFailures = 0;
+let contentRevision = 0;
+
+function contentChanged() {
+  contentRevision++;
+  scheduleSave();
+}
 
 // ============ A) 同步修改，回调内不跨 await ============
 function withLock(fn) {
@@ -117,6 +123,9 @@ const DEFAULT_DATA = {
 
   // 分析数据
   analytics: [],
+  index_jobs: [],
+  crawl_stats: [],
+  search_inspections: [],
 
   // 模板历史
   template_history: [],
@@ -368,7 +377,7 @@ function repairExistingPageCategories() {
       }
     }
 
-    if (repaired > 0) scheduleSave();
+    if (repaired > 0) contentChanged();
     return repaired;
   });
 }
@@ -414,7 +423,7 @@ function repairPublishedContentQuality(reason = 'maintenance') {
       repaired++;
     }
 
-    if (repaired > 0) scheduleSave();
+    if (repaired > 0) contentChanged();
     return repaired;
   });
 }
@@ -586,6 +595,33 @@ function updateAgentStatus(agentRole, status, currentTask) {
 function getAgentLogs(limit = 50) { return getDb().agent_logs.slice(-limit).reverse(); }
 function getAgentStatuses() { return getDb().agent_status; }
 
+// 搜索引擎任务和抓取记录不会改变正文更新时间或使文章清单失效。
+function getIndexJobs() { return getDb().index_jobs; }
+function setIndexJobs(jobs) {
+  getDb().index_jobs = jobs;
+  scheduleSave();
+}
+function setSearchInspections(results) {
+  getDb().search_inspections = results.slice(0, 300);
+  scheduleSave();
+}
+function recordCrawl(engine, section, status) {
+  const timestamp = now();
+  const day = timestamp.slice(0, 10);
+  const stats = getDb().crawl_stats;
+  let entry = stats.find(row => row.day === day && row.engine === engine);
+  if (!entry) {
+    entry = { day, engine, total: 0, errors: 0, article: 0, sitemap: 0, robots: 0, other: 0 };
+    stats.unshift(entry);
+    if (stats.length > 150) stats.length = 150;
+  }
+  entry.total++;
+  entry[section]++;
+  if (status >= 400) entry.errors++;
+  entry.last_seen = timestamp;
+  scheduleSave();
+}
+
 // ============ 分类 ============
 function getCategories() {
   const nowTs = Date.now();
@@ -607,21 +643,21 @@ function upsertCategory(slug, name, description, sortOrder, parentId) {
     } else {
       db.categories.push({ id: nextId('categories'), slug, name, description: description || '', sort_order: sortOrder || 0, parent_id: parentId || null, created_at: now(), updated_at: now() });
     }
-    scheduleSave();
+    contentChanged();
   });
 }
 function addCategory(name, slug, description, sortOrder) {
   return withLock(() => {
     const id = nextId('categories');
     getDb().categories.push({ id, slug: slug || name.toLowerCase().replace(/\s+/g, '-'), name, description: description || '', sort_order: sortOrder || 0, parent_id: null, created_at: now(), updated_at: now() });
-    scheduleSave();
+    contentChanged();
     return id;
   });
 }
 function updateCategory(id, updates) {
   return withLock(() => {
     const cat = getDb().categories.find(c => c.id === id);
-    if (cat) { Object.assign(cat, updates); cat.updated_at = now(); scheduleSave(); }
+    if (cat) { Object.assign(cat, updates); cat.updated_at = now(); contentChanged(); }
   });
 }
 function deleteCategory(id) {
@@ -630,7 +666,7 @@ function deleteCategory(id) {
     // 栏目删除后，文章必须重新归属到仍然有效的栏目。
     const fallbackId = ensureFallbackCategory(id);
     getDb().pages.filter(p => p.category_id === id).forEach(p => { p.category_id = fallbackId; p.updated_at = now(); });
-    scheduleSave();
+    contentChanged();
   });
 }
 
@@ -717,7 +753,7 @@ function releasePageClaim(id, updates = {}, claim) {
     Object.assign(page, updates);
     clearPageClaim(page);
     page.updated_at = now();
-    scheduleSave();
+    contentChanged();
     return enrichPage(page);
   });
 }
@@ -747,7 +783,7 @@ function insertPage(page) {
       source_urls: page.source_urls || null,
       published_at: page.published_at || null, created_at: nowStr, updated_at: nowStr,
     });
-    scheduleSave();
+    contentChanged();
     return id;
   });
 }
@@ -760,7 +796,7 @@ function updatePage(id, updates) {
       Object.assign(page, updates);
       page.category_id = resolveRequiredCategoryId(page.category_id);
       page.updated_at = now();
-      scheduleSave();
+      contentChanged();
     }
   });
 }
@@ -768,7 +804,7 @@ function updatePage(id, updates) {
 function deletePage(id) {
   return withLock(() => {
     getDb().pages = getDb().pages.filter(p => p.id !== id);
-    scheduleSave();
+    contentChanged();
   });
 }
 
@@ -881,8 +917,10 @@ function clearAllContent() {
   return withLock(() => {
     const db = getDb();
     db.categories = []; db.pages = []; db.analytics = []; db.template_history = [];
+    db.index_jobs = []; db.crawl_stats = []; db.search_inspections = [];
     db._counters.categories = 0; db._counters.pages = 0; db._counters.analytics = 0; db._counters.template_history = 0;
     _invalidateCache();
+    contentRevision++;
     // 同步写入确保数据立即持久化
     saveDb();
   });
@@ -941,6 +979,8 @@ module.exports = {
   getSetting, setSetting, getAllSettings,
   logAgent, updateAgentLogMeta, updateAgentStatus, getAgentLogs, getAgentStatuses,
   getCategories, getCategoryBySlug, getCategoryById, upsertCategory, addCategory, updateCategory, deleteCategory,
+  getContentRevision: () => contentRevision,
+  getIndexJobs, setIndexJobs, setSearchInspections, recordCrawl,
   getPublishedPages, getPageBySlug, getPageById, getAllPages, getPlannedPages, claimPlannedPages, renewPageClaim, releasePageClaim, retryTimeAfterAttempts, repairExistingPageCategories, recoverExpiredWritingPages, repairPublishedContentQuality, insertPage, updatePage, deletePage,
   enrichPage, getStats,
   recordAnalytics, getAnalyticsSummary,
