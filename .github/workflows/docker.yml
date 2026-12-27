@@ -73,11 +73,27 @@ jobs:
           IMAGE: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}@${{ steps.build.outputs.digest }}
         run: |
           set -euo pipefail
-          container=$(docker run --detach --rm --network none "$IMAGE")
+          # Exercise the installed site's SITE_URL path with a truncated test database.
+          fixture=$(mktemp -d "$RUNNER_TEMP/ai-website-XXXXXX")
+          printf '%s' '{"admin":{"setup":false},"settings":{"ai_agent_enabled":"0"},"categories":[],"pages":[]}' > "$fixture/db.json.recovery"
+          printf '{' > "$fixture/db.json"
+          container=$(docker run --detach --rm --network none --env SITE_URL=https://smoke.invalid \
+            --volume "$fixture:/app/data" "$IMAGE")
           trap 'docker stop "$container" >/dev/null || true' EXIT
           test "$(docker exec "$container" cat /app/.build-revision)" = "$GITHUB_SHA"
           docker exec "$container" curl -fsS --retry 15 --retry-connrefused --retry-delay 1 \
-            --max-time 5 http://127.0.0.1:3000/api/health
+            --max-time 5 http://127.0.0.1:3000/api/health | node -e '
+              const health = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
+              const assert = require("node:assert/strict");
+              assert.equal(health.storage.status, "ok");
+              assert.equal(health.storage.recovered, true);
+              assert.equal(health.agent.enabled, false);
+            '
           docker exec "$container" curl -fsS --max-time 5 http://127.0.0.1:3000/ -o /dev/null
-          docker exec "$container" test -s /app/data/db.json.recovery
-          docker exec "$container" node -e "require('./ai/utils').createDOMPurify().sanitize('<p>ok</p>')"
+          docker exec "$container" node -e '
+            const fs = require("node:fs");
+            const assert = require("node:assert/strict");
+            assert.equal(require("./data/db.json").settings.site_url, "https://smoke.invalid");
+            assert.deepEqual(fs.readFileSync("data/db.json"), fs.readFileSync("data/db.json.recovery"));
+            assert.equal(require("./ai/utils").createDOMPurify().sanitize("<p>ok</p>"), "<p>ok</p>");
+          '

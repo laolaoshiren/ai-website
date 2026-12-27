@@ -57,7 +57,16 @@ async function bootstrap() {
   await initDb();
   prepareAdminSetup();
 
-  // 旧服务器迁移逻辑已移除（无用代码，原为 fetch localhost:3000）
+  // 在服务进程中一次性读取环境变量，避免容器预启动进程先恢复了主库。
+  let imported = false;
+  const siteUrl = getSetting('site_url');
+  if (process.env.SITE_URL && (!siteUrl || siteUrl === 'http://localhost:3000')) {
+    setSetting('site_url', process.env.SITE_URL);
+    if (process.env.SITE_TITLE) setSetting('site_title', process.env.SITE_TITLE);
+    if (process.env.SITE_DESCRIPTION) setSetting('site_description', process.env.SITE_DESCRIPTION);
+    imported = true;
+    console.log('✅ 从环境变量导入网站设置');
+  }
 
   // 检查是否有 AI 提供商
   if (getAIProviders().length === 0) {
@@ -71,6 +80,7 @@ async function bootstrap() {
       addAIProvider({ name: envName, base_url: envUrl, api_key: envKey, model: envModel });
       console.log(`✅ 从环境变量添加提供商: ${envModel}`);
       setSetting('ai_loop_enabled', '1');
+      imported = true;
     } else {
       console.log('');
       console.log('⚠️  没有配置 AI 提供商！请通过以下方式之一配置:');
@@ -79,6 +89,7 @@ async function bootstrap() {
       console.log('');
     }
   }
+  if (imported) saveDb();
 }
 
 module.exports = { bootstrap, prepareAdminSetup };

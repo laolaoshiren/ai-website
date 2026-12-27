@@ -236,7 +236,7 @@ npm start
 ├── config.js              # 配置管理（5秒 TTL 缓存）
 ├── Dockerfile             # 多阶段构建
 ├── docker-compose.yml     # 生产部署
-├── docker-entrypoint.sh   # 容器启动脚本（自动配置 AI 提供商）
+├── docker-entrypoint.sh   # 准备容器目录并启动服务
 ├── deploy.sh              # 一键部署脚本（参数化域名）
 ├── ai/                    # AI Agent 系统
 │   ├── client.js          # 多提供商客户端（负载均衡 + 故障自动恢复）
@@ -263,7 +263,7 @@ npm start
 ├── db/
 │   ├── database.js        # 数据读写、合并保存、失败重试和缓存
 │   ├── json-store.js      # JSON 快照校验、原子替换和启动恢复
-│   └── bootstrap.js       # 初始化脚本
+│   └── bootstrap.js       # 初始化数据库、管理员和环境变量配置
 ├── routes/
 │   ├── admin.js           # 后台路由（认证 + CSRF + 限流）
 │   ├── public.js          # 前台路由（首页/分类/文章/搜索/归档）
