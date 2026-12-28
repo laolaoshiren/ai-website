@@ -478,6 +478,12 @@ router.post('/settings', requireCsrf, (req, res) => {
       if (req.body[field] === undefined) continue;
       let value = normalizeSettingValue(req.body[field]);
       if (field === 'tavily_api_key') value = normalizeTavilyKeyInput(req.body[field]);
+      if (field === 'tavily_api_key' && !value) continue;
+      if (field === 'baidu_push_endpoint') {
+        value = String(value || '').trim();
+        if (req.body.clear_baidu_endpoint === '1') value = '';
+        else if (!value) continue;
+      }
       if (field === 'indexnow_key') value = normalizeIndexNowKey(req.body[field]);
       if (field === 'indexing_min_words') value = normalizePositiveSetting(req.body[field], 800, 200, 5000);
       if (field === 'indexing_min_fact_anchors') value = normalizePositiveSetting(req.body[field], 2, 0, 20);
@@ -496,13 +502,13 @@ router.post('/settings', requireCsrf, (req, res) => {
 
 router.post('/settings/tavily/save', requireCsrf, (req, res) => {
   try {
-    const keys = normalizeTavilyKeyInput(req.body.tavily_api_key ?? '');
+    const keys = req.body.clear === '1' ? '' : normalizeTavilyKeyInput(req.body.tavily_api_key ?? '');
+    if (!keys && req.body.clear !== '1') return res.status(400).json({ success: false, error: '请填写新密钥，或选择清空已保存的密钥' });
     db.setSetting('tavily_api_key', keys);
     refreshConfig();
     res.json({
       success: true,
       count: keys ? keys.split('\n').filter(Boolean).length : 0,
-      keys,
     });
   } catch (err) {
     res.json({ success: false, error: err.message });
@@ -513,7 +519,7 @@ router.post('/settings/tavily/test', requireCsrf, async (req, res) => {
   try {
     if (rejectDisabledAIAgentJSON(res)) return;
     const { testTavilyKeys, maskTavilyKey } = require('../ai/search');
-    const keys = normalizeTavilyKeyInput(req.body.tavily_api_key ?? db.getSetting('tavily_api_key') ?? '');
+    const keys = normalizeTavilyKeyInput(req.body.tavily_api_key) || db.getSetting('tavily_api_key') || '';
     const results = await testTavilyKeys(keys);
     res.json({
       success: true,
@@ -747,9 +753,21 @@ router.post('/model-rankings/reset', requireCsrf, (req, res) => {
 });
 
 // ============ AI 提供商管理 ============
+function editedProviderKey(current, address, input) {
+  if (!current) return null;
+  const replacement = String(input || '').trim();
+  if (replacement) return replacement;
+  // 保留旧凭据时必须锁定同一 API 地址，避免把它发送给新的服务。
+  if (!current.api_key || String(address).trim() !== current.base_url) return null;
+  return current.api_key;
+}
+
 router.get('/providers', (req, res) => {
-  const providers = db.getAIProviders();
-  const imageProviders = db.getImageProviders();
+  const forDisplay = ({ api_key, ...provider }) => ({
+    ...provider, keyCount: String(api_key || '').split(/[\n,]/).filter(token => token.trim()).length,
+  });
+  const providers = db.getAIProviders().map(forDisplay);
+  const imageProviders = db.getImageProviders().map(forDisplay);
   res.render('admin/providers', { title: 'AI 提供商', providers, imageProviders, csrfToken: req.session?.csrf || '', success: req.query.success, error: req.query.error });
 });
 
@@ -766,11 +784,12 @@ router.post('/providers/add', requireCsrf, async (req, res) => {
 router.post('/providers/:id/edit', requireCsrf, (req, res) => {
   const id = parseInt(req.params.id);
   const { name, base_url, api_key, model } = req.body;
-  if (!name || !base_url || !api_key || !model) return res.redirect('/admin/providers?error=' + encodeURIComponent('请填写完整信息'));
+  const key = editedProviderKey(db.getAIProviders().find(p => p.id === id), base_url, api_key);
+  if (!key || !name || !base_url || !model) return res.redirect('/admin/providers?error=' + encodeURIComponent('请填写完整信息，修改 API 地址时需要提供新密钥'));
   db.updateAIProvider(id, {
     name,
-    base_url,
-    api_key: api_key.trim(),
+    base_url: String(base_url).trim(),
+    api_key: key,
     model: model.trim(),
     vision_models: '',
     vision_check_results: {},
@@ -825,11 +844,12 @@ router.post('/image-providers/add', requireCsrf, (req, res) => {
 router.post('/image-providers/:id/edit', requireCsrf, (req, res) => {
   const id = parseInt(req.params.id);
   const { name, base_url, api_key, model } = req.body;
-  if (!name || !base_url || !api_key || !model) return res.redirect('/admin/providers?error=' + encodeURIComponent('请填写完整的生图提供商信息'));
+  const key = editedProviderKey(db.getImageProviders().find(p => p.id === id), base_url, normalizeImageProviderKeyInput(api_key));
+  if (!key || !name || !base_url || !model) return res.redirect('/admin/providers?error=' + encodeURIComponent('请填写完整信息，修改 API 地址时需要提供新密钥'));
   db.updateImageProvider(id, {
     name,
-    base_url,
-    api_key: normalizeImageProviderKeyInput(api_key),
+    base_url: String(base_url).trim(),
+    api_key: key,
     model: model.trim(),
     last_error: null,
     last_error_type: null,

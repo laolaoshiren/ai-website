@@ -28,7 +28,7 @@
       <div class="form-grid" style="margin-top:1rem">
         <div class="form-group">
           <label>API 密钥 <span class="text-muted">多个用英文逗号分隔</span></label>
-          <textarea name="api_key" id="formKey" rows="2" placeholder="sk-key1,sk-key2,sk-key3" required style="font-family:var(--font-mono);font-size:0.85rem"></textarea>
+          <textarea name="api_key" autocomplete="off" spellcheck="false" id="formKey" rows="2" placeholder="sk-key1,sk-key2,sk-key3" required style="font-family:var(--font-mono);font-size:0.85rem"></textarea>
         </div>
         <div class="form-group">
           <label>模型名称 <span class="text-muted">多个用英文逗号分隔</span></label>
@@ -54,7 +54,7 @@
       <div class="form-grid" style="margin-top:1rem">
         <div class="form-group">
           <label>API Key <span class="text-muted">一行一个，也支持逗号分隔</span></label>
-          <textarea name="api_key" id="imageFormKey" rows="4" placeholder="sk-image-key-1&#10;sk-image-key-2" required style="font-family:var(--font-mono);font-size:0.85rem"></textarea>
+          <textarea name="api_key" autocomplete="off" spellcheck="false" id="imageFormKey" rows="4" placeholder="sk-image-key-1&#10;sk-image-key-2" required style="font-family:var(--font-mono);font-size:0.85rem"></textarea>
         </div>
         <div class="form-group">
           <label>生图模型</label>
@@ -82,7 +82,7 @@
     <% if (providers.length > 0) { %>
     <div class="providers-grid">
       <% providers.forEach(function(p) {
-        var keys = splitList(p.api_key);
+        var keyCount = p.keyCount ?? splitList(p.api_key).length;
         var models = splitList(p.model);
         var visionModels = splitList(p.vision_models);
       %>
@@ -94,18 +94,19 @@
         <div class="provider-info">
           <p><strong>模型:</strong> <%= models.length > 1 ? models.length + ' 个 (' + models[0] + '...)' : p.model %></p>
           <p><strong>视觉审核:</strong> <%= visionModels.length %> / <%= models.length || 0 %> 个模型可用<% if (visionModels.length) { %> (<%= visionModels.slice(0, 2).join(', ') %><%= visionModels.length > 2 ? '...' : '' %>)<% } %></p>
-          <p><strong>密钥:</strong> <%= keys.length > 1 ? keys.length + ' 个密钥' : '1 个密钥' %></p>
+          <p><strong>密钥:</strong> <%= keyCount %> 个</p>
           <p><strong>地址:</strong> <code><%= p.base_url %></code></p>
           <p><strong>调用:</strong> <%= p.request_count || 0 %> 次 | <strong>错误:</strong> <%= p.error_count || 0 %> 次</p>
           <% if (p.enabled && p.cooldown_until) { %><p class="provider-health-note"><strong>系统降权:</strong> <%= p.cooldown_until %> 前低频探测<% if (p.cooldown_reason) { %>（<%= p.cooldown_reason %>）<% } %></p><% } %>
           <% if (!p.enabled && p.disabled_reason === 'manual') { %><p class="provider-health-note"><strong>状态:</strong> 管理员手动禁用</p><% } %>
         </div>
         <div class="provider-actions">
-          <button type="button" class="btn btn-sm btn-outline" onclick='editProvider(<%= JSON.stringify({id:p.id,name:p.name,base_url:p.base_url,api_key:p.api_key,model:p.model}) %>)'>编辑</button>
+          <button type="button" class="btn btn-sm btn-outline" onclick='editProvider(<%= JSON.stringify({id:p.id,name:p.name,base_url:p.base_url,model:p.model}) %>)'>编辑</button>
           <button
             type="button"
             class="btn btn-sm btn-outline"
             data-provider-test-button
+            <%= typeof consoleAgentEnabled !== 'undefined' && !consoleAgentEnabled ? 'disabled' : '' %>
             data-provider-test-url="/admin/providers/<%= p.id %>/test"
             data-provider-test-result="provider-test-result-<%= p.id %>"
             data-csrf-token="<%= csrfToken %>"
@@ -138,7 +139,7 @@
     <% if (imageProviders.length > 0) { %>
     <div class="providers-grid">
       <% imageProviders.forEach(function(p) {
-        var keys = splitList(p.api_key);
+        var keyCount = p.keyCount ?? splitList(p.api_key).length;
         var models = splitList(p.model);
       %>
       <div class="provider-card provider-card-image <%= p.enabled ? '' : 'disabled' %>">
@@ -148,18 +149,19 @@
         </div>
         <div class="provider-info">
           <p><strong>模型:</strong> <%= models.length > 1 ? models.length + ' 个 (' + models[0] + '...)' : p.model %></p>
-          <p><strong>Key:</strong> <%= keys.length > 1 ? keys.length + ' 个 Key' : '1 个 Key' %></p>
+          <p><strong>密钥:</strong> <%= keyCount %> 个</p>
           <p><strong>地址:</strong> <code><%= p.base_url %></code></p>
           <p><strong>调用:</strong> <%= p.request_count || 0 %> 次 | <strong>错误:</strong> <%= p.error_count || 0 %> 次</p>
           <% if (p.enabled && p.cooldown_until) { %><p class="provider-health-note"><strong>系统降权:</strong> <%= p.cooldown_until %> 前低频探测<% if (p.cooldown_reason) { %>（<%= p.cooldown_reason %>）<% } %></p><% } %>
           <% if (!p.enabled && p.disabled_reason === 'manual') { %><p class="provider-health-note"><strong>状态:</strong> 管理员手动禁用</p><% } %>
         </div>
         <div class="provider-actions">
-          <button type="button" class="btn btn-sm btn-outline" onclick='editImageProvider(<%= JSON.stringify({id:p.id,name:p.name,base_url:p.base_url,api_key:p.api_key,model:p.model}) %>)'>编辑</button>
+          <button type="button" class="btn btn-sm btn-outline" onclick='editImageProvider(<%= JSON.stringify({id:p.id,name:p.name,base_url:p.base_url,model:p.model}) %>)'>编辑</button>
           <button
             type="button"
             class="btn btn-sm btn-outline"
             data-image-provider-test-button
+            <%= typeof consoleAgentEnabled !== 'undefined' && !consoleAgentEnabled ? 'disabled' : '' %>
             data-provider-test-url="/admin/image-providers/<%= p.id %>/test"
             data-provider-test-result="image-provider-test-result-<%= p.id %>"
             data-csrf-token="<%= csrfToken %>"
@@ -184,60 +186,31 @@
 </div>
 <%- include('layout-close') %>
 <script>
-function showAddForm() {
-  hideImageForm();
-  document.getElementById('formTitle').textContent = '添加文字 AI 提供商';
-  document.getElementById('providerFormInner').action = '/admin/providers/add';
-  document.getElementById('formId').value = '';
-  document.getElementById('formName').value = '';
-  document.getElementById('formUrl').value = '';
-  document.getElementById('formKey').value = '';
-  document.getElementById('formModel').value = '';
-  document.getElementById('providerForm').style.display = 'block';
-  document.getElementById('formName').focus();
+function configureProviderForm(type, p) {
+  const image = type === 'image';
+  const form = document.getElementById(image ? 'imageProviderFormInner' : 'providerFormInner');
+  const key = form.elements.api_key;
+  const endpoint = image ? '/admin/image-providers/' : '/admin/providers/';
+  const label = image ? '生图提供商' : '文字 AI 提供商';
+  document.getElementById(image ? 'imageFormTitle' : 'formTitle').textContent = p ? '编辑' + label + ' · ' + p.name : '添加' + label;
+  form.action = endpoint + (p ? p.id + '/edit' : 'add');
+  for (const field of ['id','name','base_url','model']) form.elements[field].value = p?.[field] || '';
+  key.value = '';
+  key.placeholder = p ? '留空沿用原密钥，更换接口地址时请填写新密钥' : '每行一个密钥';
+  key.required = !p;
+  form.elements.base_url.oninput = () => {
+    key.required = !p || form.elements.base_url.value.trim() !== p.base_url;
+  };
+  document.getElementById('providerForm').style.display = image ? 'none' : 'block';
+  document.getElementById('imageProviderForm').style.display = image ? 'block' : 'none';
+  form.elements.name.focus();
 }
-function editProvider(p) {
-  hideImageForm();
-  document.getElementById('formTitle').textContent = '编辑文字 AI 提供商：' + p.name;
-  document.getElementById('providerFormInner').action = '/admin/providers/' + p.id + '/edit';
-  document.getElementById('formId').value = p.id;
-  document.getElementById('formName').value = p.name;
-  document.getElementById('formUrl').value = p.base_url;
-  document.getElementById('formKey').value = p.api_key;
-  document.getElementById('formModel').value = p.model;
-  document.getElementById('providerForm').style.display = 'block';
-  window.scrollTo({ top: 0, behavior: 'smooth' });
-}
-function hideForm() {
-  document.getElementById('providerForm').style.display = 'none';
-}
-function showImageAddForm() {
-  hideForm();
-  document.getElementById('imageFormTitle').textContent = '添加生图提供商';
-  document.getElementById('imageProviderFormInner').action = '/admin/image-providers/add';
-  document.getElementById('imageFormId').value = '';
-  document.getElementById('imageFormName').value = '';
-  document.getElementById('imageFormUrl').value = '';
-  document.getElementById('imageFormKey').value = '';
-  document.getElementById('imageFormModel').value = '';
-  document.getElementById('imageProviderForm').style.display = 'block';
-  document.getElementById('imageFormName').focus();
-}
-function editImageProvider(p) {
-  hideForm();
-  document.getElementById('imageFormTitle').textContent = '编辑生图提供商：' + p.name;
-  document.getElementById('imageProviderFormInner').action = '/admin/image-providers/' + p.id + '/edit';
-  document.getElementById('imageFormId').value = p.id;
-  document.getElementById('imageFormName').value = p.name;
-  document.getElementById('imageFormUrl').value = p.base_url;
-  document.getElementById('imageFormKey').value = p.api_key;
-  document.getElementById('imageFormModel').value = p.model;
-  document.getElementById('imageProviderForm').style.display = 'block';
-  window.scrollTo({ top: 0, behavior: 'smooth' });
-}
-function hideImageForm() {
-  document.getElementById('imageProviderForm').style.display = 'none';
-}
+function showAddForm() { configureProviderForm('text'); }
+function editProvider(p) { configureProviderForm('text', p); }
+function showImageAddForm() { configureProviderForm('image'); }
+function editImageProvider(p) { configureProviderForm('image', p); }
+function hideForm() { document.getElementById('providerForm').style.display = 'none'; }
+function hideImageForm() { document.getElementById('imageProviderForm').style.display = 'none'; }
 
 function setProviderTestResult(resultEl, state, message) {
   if (!resultEl) return;
