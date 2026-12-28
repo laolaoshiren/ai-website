@@ -1,8 +1,8 @@
 <%- include('layout-open') %>
 <div class="admin-page settings-page">
-  <div class="page-header-bar"><h1>⚙️ 系统设置</h1></div>
-  <% if (typeof success !== 'undefined' && success) { %><div class="alert alert-success">✅ <%= success %></div><% } %>
-  <% if (typeof error !== 'undefined' && error) { %><div class="alert alert-error">❌ <%= error %></div><% } %>
+  <div class="page-header-bar"><h1>系统设置</h1></div>
+  <% if (typeof success !== 'undefined' && success) { %><div class="alert alert-success"><%= success %></div><% } %>
+  <% if (typeof error !== 'undefined' && error) { %><div class="alert alert-error"><%= error %></div><% } %>
 
   <section class="admin-panel settings-tabbed-panel" data-settings-tabs-root>
     <div class="settings-folder-tabs" role="tablist" aria-label="系统设置分类" data-settings-tabs>
@@ -30,7 +30,7 @@
       <form method="POST" action="/admin/settings" class="settings-section-form">
         <input type="hidden" name="csrf_token" value="<%= csrfToken %>">
         <div class="settings-pane-header">
-          <h2>🌐 网站设置</h2>
+          <h2>网站设置</h2>
           <p class="text-muted">这些信息会影响前台标题、SEO 基础描述，以及 AI 规划内容时理解站点方向。</p>
         </div>
         <div class="settings-form-grid settings-site-form-grid">
@@ -58,7 +58,7 @@
         </div>
         <div class="form-actions settings-save-bar">
           <span>修改后会影响前台展示和后续 AI 规划。</span>
-          <button type="submit" class="btn btn-primary btn-lg">💾 保存网站设置</button>
+          <button type="submit" class="btn btn-primary btn-lg">保存网站设置</button>
         </div>
       </form>
     </div>
@@ -67,7 +67,7 @@
       <form method="POST" action="/admin/settings" class="settings-section-form">
         <input type="hidden" name="csrf_token" value="<%= csrfToken %>">
         <div class="settings-pane-header">
-          <h2>🔍 Tavily 搜索引擎</h2>
+          <h2>Tavily 搜索引擎</h2>
           <p class="text-muted">Tavily 是专业搜索引擎 API，配置后搜索结果更精准。不配置也不影响正常运行，系统默认使用 DuckDuckGo + Bing 等免费搜索引擎。免费额度：每月 1000 次搜索。<a href="https://tavily.com" target="_blank">获取 Key →</a></p>
         </div>
         <%
@@ -116,7 +116,7 @@
             </div>
           </div>
         </div>
-        <div class="form-actions"><button type="submit" class="btn btn-primary btn-lg">💾 保存搜索设置</button></div>
+        <div class="form-actions"><button type="submit" class="btn btn-primary btn-lg">保存搜索设置</button></div>
       </form>
     </div>
 
@@ -230,7 +230,7 @@
             </div>
           </section>
         </div>
-        <div class="form-actions"><button type="submit" class="btn btn-primary btn-lg">💾 保存 AI 设置</button></div>
+        <div class="form-actions"><button type="submit" class="btn btn-primary btn-lg">保存 AI 设置</button></div>
       </form>
     </div>
 
@@ -238,7 +238,7 @@
       <form method="POST" action="/admin/work-mode" id="workModeForm" class="settings-section-form">
         <input type="hidden" name="csrf_token" value="<%= csrfToken %>">
         <div class="settings-pane-header">
-          <h2>⚡ 工作模式</h2>
+          <h2>工作模式</h2>
           <p class="text-muted">控制自治任务的运行节奏。智能模式适合稳定日常运行，狂暴模式适合快速补内容。</p>
         </div>
         <%
@@ -246,40 +246,30 @@
           var currentLevel = parseInt(config.rage_level) || 3;
         %>
         <div class="mode-switch">
-          <div class="mode-card <%= currentMode === 'smart' ? 'mode-active' : '' %>" onclick="selectMode('smart')">
-            <div class="mode-icon">🧠</div>
-            <div class="mode-name">智能模式</div>
-            <div class="mode-desc">按定时任务调度，每天固定时间工作，省资源</div>
-          </div>
-          <div class="mode-card <%= currentMode === 'rage' ? 'mode-active' : '' %>" onclick="selectMode('rage')">
-            <div class="mode-icon">🔥</div>
-            <div class="mode-name">狂暴模式</div>
-            <div class="mode-desc">AI 无休止持续工作，多线程并发生成内容</div>
-          </div>
+          <button type="button" class="mode-card <%= currentMode === 'smart' ? 'mode-active' : '' %>" data-mode="smart" aria-pressed="<%= currentMode === 'smart' %>" onclick="selectMode('smart')">
+            <span class="mode-icon"><%- include('../partials/icon',{name:'calendar'}) %></span>
+            <span class="mode-name">智能模式</span>
+            <span class="mode-desc">按定时任务调度，每天固定时间工作，省资源</span>
+          </button>
+          <button type="button" class="mode-card <%= currentMode === 'rage' ? 'mode-active' : '' %>" data-mode="rage" aria-pressed="<%= currentMode === 'rage' %>" onclick="selectMode('rage')">
+            <span class="mode-icon"><%- include('../partials/icon',{name:'activity'}) %></span>
+            <span class="mode-name">狂暴模式</span>
+            <span class="mode-desc">按选定并发数分批生成，上一批结束后再开始下一批</span>
+          </button>
         </div>
         <input type="hidden" name="work_mode" id="work_mode" value="<%= currentMode %>">
 
         <div id="rage-settings" style="margin-top:1.5rem; <%= currentMode === 'rage' ? '' : 'display:none' %>">
-          <label style="font-weight:600;margin-bottom:0.75rem;display:block">🔥 狂暴档位：<span id="level-display" style="color:var(--primary)"><%= currentLevel %></span> / 10</label>
-          <input type="range" name="rage_level" id="rage_level" min="1" max="10" value="<%= currentLevel %>" oninput="document.getElementById('level-display').textContent=this.value" style="width:100%;accent-color:var(--primary)">
-          <div class="mode-level-desc" id="level-desc">
-            <% if (currentLevel <= 2) { %>
-              🟢 低速 — 1-2 个编辑并发，适合低频更新
-            <% } else if (currentLevel <= 5) { %>
-              🟡 中速 — 3-5 个编辑并发，持续高频产出
-            <% } else if (currentLevel <= 8) { %>
-              🟠 高速 — 6-8 个编辑并发，大量内容爆发
-            <% } else { %>
-              🔴 极速 — 9-10 个编辑并发，全速内容轰炸
-            <% } %>
-          </div>
+          <label for="rage_level" style="font-weight:600;margin-bottom:0.75rem;display:block">狂暴档位：<span id="level-display" style="color:var(--primary)"><%= currentLevel %></span> / 10</label>
+          <input type="range" name="rage_level" id="rage_level" min="1" max="10" value="<%= currentLevel %>" oninput="updateRageLevel(this.value)" style="width:100%;accent-color:var(--primary)">
+          <div class="mode-level-desc" id="level-desc" aria-live="polite">每批最多同时处理 <%= currentLevel %> 篇文章</div>
           <p class="text-muted" style="margin-top:0.5rem">档位越高，并发越多，AI 调用越频繁。建议根据 API 额度选择。</p>
         </div>
 
         <div class="form-actions" style="margin-top:1rem">
-          <button type="submit" class="btn btn-primary btn-lg">⚡ 应用模式</button>
+          <button type="submit" class="btn btn-primary btn-lg">应用模式</button>
           <% if (currentMode === 'rage') { %>
-            <button type="button" class="btn btn-outline btn-lg" onclick="switchToSmart()">🧠 切回智能模式</button>
+            <button type="button" class="btn btn-outline btn-lg" onclick="switchToSmart()">切回智能模式</button>
           <% } %>
         </div>
       </form>
@@ -289,24 +279,31 @@
       <form method="POST" action="/admin/change-password" class="settings-section-form">
         <input type="hidden" name="csrf_token" value="<%= csrfToken %>">
         <div class="settings-pane-header">
-          <h2>🔒 修改密码</h2>
+          <h2>修改密码</h2>
           <p class="text-muted">只修改后台登录密码，不影响 AI Provider、Tavily Key 或站点内容。</p>
         </div>
         <div class="form-grid">
           <div class="form-group"><label>原密码</label><input type="password" name="old_password" required></div>
           <div class="form-group"><label>新密码</label><input type="password" name="new_password" minlength="12" required placeholder="至少12位"></div>
         </div>
-        <div class="form-actions"><button type="submit" class="btn btn-outline">🔒 修改密码</button></div>
+        <div class="form-actions"><button type="submit" class="btn btn-outline">修改密码</button></div>
       </form>
     </div>
   </section>
 </div>
 
 <script>
+function updateRageLevel(value) {
+  document.getElementById('level-display').textContent = value;
+  document.getElementById('level-desc').textContent = '每批最多同时处理 ' + value + ' 篇文章';
+}
 function selectMode(mode) {
   document.getElementById('work_mode').value = mode;
-  document.querySelectorAll('.mode-card').forEach(function(c) { c.classList.remove('mode-active'); });
-  if (typeof event !== 'undefined' && event.currentTarget) event.currentTarget.classList.add('mode-active');
+  document.querySelectorAll('.mode-card').forEach(function(card) {
+    var active = card.dataset.mode === mode;
+    card.classList.toggle('mode-active', active);
+    card.setAttribute('aria-pressed', String(active));
+  });
   document.getElementById('rage-settings').style.display = mode === 'rage' ? '' : 'none';
 }
 function switchToSmart() {

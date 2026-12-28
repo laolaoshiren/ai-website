@@ -1,288 +1,130 @@
 <%- include('layout-open') %>
+<%
+  const config = typeof getConfig === 'function' ? getConfig() : {};
+  const enabled = typeof aiAgentEnabled === 'boolean' ? aiAgentEnabled : config.ai_agent_enabled !== '0';
+  const loopEnabled = config.ai_loop_enabled === '1';
+  const runtime = typeof automationRuntimeStatus === 'object' && automationRuntimeStatus || {};
+  const hasProviders = stats.activeProviders > 0;
+  const ui = typeof overview !== 'undefined' ? overview : {};
+  const catalog = ui.catalog || { eligible: stats.totalArticles, blocked: 0, withoutSources: 0 };
+  const activity = ui.activity || [];
+  const brief = typeof activityBrief !== 'undefined' ? activityBrief : null;
+  const roles = typeof agentRoles !== 'undefined' ? agentRoles : Object.keys(agentStatuses || {});
+  const names = typeof agentRoleNames !== 'undefined' ? agentRoleNames : {};
+  const states = roles.map(role => {
+    const item = enabled ? agentStatuses[role] : null;
+    return { name:names[role] || role, status:item?.status || 'idle',
+      text:enabled ? item?.displayText || item?.current_task || '等待任务' : '总开关已关闭',
+      label:enabled ? item?.statusLabel || '空闲' : '已停止',
+      dot: enabled ? item?.dotClass || 'dot-gray' : 'dot-gray' };
+  });
+  const working = states.filter(item => item.status === 'working').length;
+  const flagged = states.filter(item => ['error','quality_hold'].includes(item.status)).length;
+  const storageIssue = ui.storage?.status === 'retrying';
+  const unavailable = enabled && (!hasProviders || outage?.active);
+  const active = enabled && loopEnabled && runtime.active === true;
+  const tone = storageIssue || unavailable ? 'attention' : active ? 'live' : 'paused';
+  const headline = storageIssue ? '数据库保存异常' : !enabled ? '只读浏览模式' : !hasProviders ? '等待配置 AI 提供商' :
+    outage?.active ? '正在恢复模型连接' : active ? (runtime.rageActive ? '狂暴模式运行中' : '自动运营中') : loopEnabled ? '等待调度器恢复' : '自动循环已暂停';
+  const detail = storageIssue ? '保存失败，系统正在退避重试。' : !enabled ? 'AI 任务已停止，读者仍可浏览公开文章。' :
+    !hasProviders ? '添加可用的文字模型后即可生成内容。' : outage?.active ? '连接恢复后将自动补充内容。' :
+    active ? (runtime.rageActive ? '写作并发上限为 ' + runtime.level + ' 篇。' : '已启动 ' + (runtime.cronJobs || 0) + ' 项定时任务。') :
+    loopEnabled ? '自动循环已开启，调度器尚未运行。' : '可单独执行任务，定时调度已暂停。';
+  const metrics = [['views','访问量'],['published','发布量'],['errors','异常记录']];
+  const totals = [
+    ['前台可见',catalog.eligible,'数据库标记发布 ' + stats.totalArticles + ' 篇','article','/admin/articles?status=published'],
+    ['待生成',stats.totalPlanned,'草稿 ' + (stats.totalDrafts || 0) + ' 篇','clock','/admin/articles?status=planned'],
+    ['栏目',stats.totalCategories,'内容分类','folder','/admin/categories'],
+    ['今日浏览',stats.todayPageviews || 0,'留存记录 ' + stats.totalPageviews + ' 次','eye','#weekly-activity'],
+    ['启用的提供商',stats.activeProviders,'共配置 ' + stats.totalProviders + ' 个','chip','/admin/providers'],
+  ];
+%>
 <div class="admin-page dashboard-page">
-  <%
-    var config = typeof getConfig === 'function' ? getConfig() : {};
-    var hasProviders = typeof stats !== 'undefined' && stats.activeProviders > 0;
-    var agentMasterEnabled = typeof agentEnabled !== 'undefined'
-      ? !!agentEnabled
-      : (typeof aiAgentEnabled !== 'undefined' ? !!aiAgentEnabled : config.ai_agent_enabled !== '0');
-    var loopEnabled = config.ai_loop_enabled === '1';
-    var runtimeStatus = typeof automationRuntimeStatus !== 'undefined' ? automationRuntimeStatus : null;
-    var automationActive = agentMasterEnabled && loopEnabled && (runtimeStatus && typeof runtimeStatus.active === 'boolean' ? runtimeStatus.active : true);
-    var brief = typeof activityBrief !== 'undefined' ? activityBrief : null;
-    var roleNames = {site_manager:'站长',planner:'规划师',news_collector:'新闻采集员',writer:'写手',reviewer:'内容审核员',editor:'编辑',image_designer:'配图设计师',image_reviewer:'配图审核员',seo_expert:'SEO 专家',user_tester:'用户测评员',analyzer:'数据分析师',technician:'技术员',model_ranker:'模型排行员',polisher:'润色师'};
-    roleNames = typeof agentRoleNames !== 'undefined' ? agentRoleNames : roleNames;
-    var allRoles = typeof agentRoles !== 'undefined' ? agentRoles : Object.keys(roleNames);
-    var statusList = allRoles.map(function(role) {
-      if (!agentMasterEnabled) {
-        return { role: role, name: roleNames[role] || role, status: 'disabled', dotClass: 'dot-gray', statusLabel: '已停止', text: 'AI Agent 总开关已关闭' };
-      }
-      var s = agentStatuses[role] || { status: 'idle', dotClass: 'dot-gray', displayText: '空闲', statusLabel: '空闲' };
-      return { role: role, name: roleNames[role] || role, status: s.status || 'idle', dotClass: s.dotClass || 'dot-gray', statusLabel: s.statusLabel || '空闲', text: s.displayText || s.current_task || '空闲' };
-    });
-    var workingCount = statusList.filter(function(item) { return item.status === 'working'; }).length;
-    var attentionCount = statusList.filter(function(item) { return item.status === 'error' || item.status === 'quality_hold'; }).length;
-    var idleCount = statusList.filter(function(item) { return item.status === 'idle' || item.status === 'disabled'; }).length;
-    var latestLog = agentLogs && agentLogs.length ? agentLogs[0] : null;
-    var heroTone = !agentMasterEnabled ? 'readonly' : !hasProviders ? 'warning' : outage && outage.active ? 'danger' : automationActive ? 'success' : 'muted';
-    var heroTitle = !agentMasterEnabled ? 'AI Agent 已完全停止' : !hasProviders ? '等待配置 AI 提供商' : outage && outage.active ? 'AI 提供商故障中' : automationActive ? 'AI 自治运行中' : loopEnabled ? '自动循环等待恢复' : '自动循环已暂停';
-    var heroText = !agentMasterEnabled ? '网站处于只读浏览模式：前台内容仍可访问，但所有自动任务、手动 AI 操作和模型请求均已阻止。' : !hasProviders ? '添加可用模型后，系统才能开始自治采集、写作、审核和发布。' : outage && outage.active ? '系统会继续自动检测，恢复后补充内容。' : automationActive ? '系统正在按计划自动采集、写作、审核、发布和自我检查。' : loopEnabled ? '自动循环配置已开启，但当前调度器尚未运行；系统会在运行条件恢复后自动同步。' : '当前不会自动执行循环任务；AI Agent 总开关仍开启，可手动触发单项任务。';
-  %>
-
-  <div class="page-header-bar dashboard-header">
-    <div>
-      <h1>控制面板</h1>
-      <p class="page-header-subtitle">网站自治运行状态、待处理事项和关键操作集中在这里。</p>
+  <div class="page-header-bar">
+    <div><h1>控制面板</h1>
+      <p class="page-header-subtitle">更新时间 <time><%= brief?.generatedAt || '—' %></time> · 北京时间</p>
     </div>
-    <div class="header-actions dashboard-header-actions">
-      <% if (hasProviders) { %>
-        <form method="POST" action="/admin/cold-start">
-          <input type="hidden" name="csrf_token" value="<%= csrfToken %>">
-          <button type="submit" class="btn btn-primary" <%= agentMasterEnabled ? '' : 'disabled' %> title="<%= agentMasterEnabled ? '调用 AI 生成初始内容' : 'AI Agent 总开关已关闭' %>" onclick="return confirm('将调用 AI 生成初始内容，确认？')">冷启动</button>
-        </form>
-        <form method="POST" action="/admin/clear-content">
-          <input type="hidden" name="csrf_token" value="<%= csrfToken %>">
-          <button type="submit" class="btn btn-outline" <%= agentMasterEnabled ? '' : 'disabled' %> title="<%= agentMasterEnabled ? '清除内容并调用 AI 重新规划' : 'AI Agent 总开关已关闭' %>" onclick="return confirm('将清除所有文章、栏目，然后重新生成。确认？')">清除重新规划</button>
-        </form>
-      <% } %>
+    <div class="header-actions">
+      <button class="btn btn-outline" data-dashboard-refresh><%- include('../partials/icon',{name:'refresh'}) %>刷新</button>
+      <a href="/admin/settings#settings-work" class="btn btn-primary"><%- include('../partials/icon',{name:'settings'}) %>工作模式</a>
     </div>
   </div>
-
-  <% if (typeof success !== 'undefined' && success) { %><div class="alert alert-success"><%= success %></div><% } %>
-  <% if (typeof error !== 'undefined' && error) { %><div class="alert alert-error"><%= error %></div><% } %>
-  <% if (!agentMasterEnabled) { %>
-    <div class="alert dashboard-readonly-alert"><strong>只读浏览模式</strong>：前台首页、文章、栏目、本地搜索、RSS、sitemap、流量统计和健康检查继续可用；后台仍可登录并重新开启 AI Agent 总开关。</div>
-  <% } %>
-  <% if (agentMasterEnabled && typeof outage !== 'undefined' && outage.active) { %>
-    <div class="alert alert-warning">AI 提供商故障中，已持续 <%= outage.durationMinutes %> 分钟；系统会每 3 分钟自动检测，恢复后继续补充内容。</div>
-  <% } %>
-  <% if (agentMasterEnabled && loopEnabled && typeof workMode !== 'undefined' && workMode === 'rage' && ((typeof rageStatus !== 'undefined' && rageStatus.active) || (runtimeStatus && runtimeStatus.rageActive))) { %>
-    <div class="alert dashboard-alert-danger"><strong>狂暴模式运行中</strong>：档位 <%= (typeof rageStatus !== 'undefined' ? rageStatus.level : 3) %>，多路并发持续生成内容。<a href="/admin/settings">切换模式</a></div>
-  <% } %>
-  <% if (agentMasterEnabled && !hasProviders) { %>
-    <div class="alert alert-warning">还没有可用的 AI 提供商，请先前往 <a href="/admin/providers">AI 提供商</a> 添加。</div>
-  <% } %>
-
-  <section class="dashboard-hero admin-panel dashboard-hero-<%= heroTone %>">
-    <div class="dashboard-hero-main">
-      <span class="dashboard-kicker">系统总览</span>
-      <h2><%= heroTitle %></h2>
-      <p><%= heroText %></p>
-      <% if (latestLog) { %>
-        <div class="dashboard-latest-action">
-          <span>最近动作</span>
-          <strong><%= roleNames[latestLog.agent_role] || latestLog.agent_role %> / <%= latestLog.action %></strong>
-          <small><%= latestLog.created_at || '' %> · <%= (latestLog.detail || '').slice(0, 72) %></small>
-        </div>
-      <% } %>
-    </div>
-    <div class="dashboard-hero-controls">
-      <div class="dashboard-switch-card dashboard-master-switch">
-        <span>AI Agent 总开关</span>
-        <strong class="<%= agentMasterEnabled ? 'text-success' : 'text-warning' %>"><%= agentMasterEnabled ? '已开启' : '已关闭' %></strong>
-        <p>最高优先级控制。关闭后停止自动与手动 AI 工作，仅保留网站浏览功能。</p>
-        <form method="POST" action="/admin/ai-agent-control">
-          <input type="hidden" name="csrf_token" value="<%= csrfToken %>">
-          <input type="hidden" name="enabled" value="<%= agentMasterEnabled ? '0' : '1' %>">
-          <button type="submit" class="btn <%= agentMasterEnabled ? 'btn-warning' : 'btn-success' %>" <% if (agentMasterEnabled) { %>onclick="return confirm('关闭后会立即停止所有自动任务、手动 AI 操作和运行中的模型请求。确认关闭？')"<% } %>><%= agentMasterEnabled ? '关闭 AI Agent' : '开启 AI Agent' %></button>
-        </form>
-      </div>
-      <div class="dashboard-switch-card dashboard-loop-switch <%= agentMasterEnabled ? '' : 'is-disabled' %>">
-        <span>自动循环</span>
-        <strong class="<%= loopEnabled && agentMasterEnabled ? 'text-success' : 'text-warning' %>"><%= !agentMasterEnabled && loopEnabled ? '配置已开启（等待总开关）' : loopEnabled ? '已开启' : '已关闭' %></strong>
-        <p>控制定时任务、启动补写、Provider 恢复补偿和狂暴模式。关闭后仍可手动调用 AI。</p>
-        <form method="POST" action="/admin/toggle-loop">
-          <input type="hidden" name="csrf_token" value="<%= csrfToken %>">
-          <input type="hidden" name="enabled" value="<%= loopEnabled ? '0' : '1' %>">
-          <button type="submit" class="btn <%= loopEnabled ? 'btn-outline' : 'btn-primary' %>" <%= agentMasterEnabled ? '' : 'disabled' %> title="<%= agentMasterEnabled ? (loopEnabled ? '停止所有自动 AI 调度，保留手动 AI 操作' : '按已保存的工作模式启动自动调度') : '请先开启 AI Agent 总开关' %>"><%= loopEnabled ? '关闭自动循环' : '开启自动循环' %></button>
-        </form>
-      </div>
-    </div>
-  </section>
-
+  <% if (success) { %><div class="alert alert-success" role="status"><%= success %></div><% } %>
+  <% if (error) { %><div class="alert alert-error" role="alert"><%= error %></div><% } %>
+  <% if (ui.storage?.recovered) { %><div class="alert alert-warning">本次启动已使用恢复副本重建主库。损坏的原文件已保留（如有）。</div><% } %>
+  <%- include('dashboard-controls', { tone, headline, detail, enabled, loopEnabled }) %>
   <section class="dashboard-metric-grid" aria-label="关键指标">
-    <div class="dashboard-metric"><span>已发布</span><strong><%= stats.totalArticles %></strong><small>前台可见文章</small></div>
-    <div class="dashboard-metric"><span>待生成</span><strong><%= stats.totalPlanned %></strong><small>计划队列</small></div>
-    <div class="dashboard-metric"><span>栏目</span><strong><%= stats.totalCategories %></strong><small>内容结构</small></div>
-    <div class="dashboard-metric"><span>浏览量</span><strong><%= stats.totalPageviews %></strong><small>累计访问</small></div>
-    <div class="dashboard-metric"><span>AI 提供商</span><strong><%= stats.activeProviders %>/<%= stats.totalProviders %></strong><small>可用 / 总数</small></div>
+    <% for (const [label,count,hint,icon,path] of totals) { %>
+      <a class="metric-tile" href="<%= path %>">
+        <span><%= label %><%- include('../partials/icon',{name:icon}) %></span>
+        <strong><%= Number(count || 0).toLocaleString('zh-CN') %></strong>
+        <small><%= hint %></small>
+      </a>
+    <% } %>
   </section>
-
   <div class="dashboard-workspace">
     <div class="dashboard-main-column">
-      <% if (brief) { %>
-      <section class="admin-panel dashboard-section activity-brief-panel">
-        <div class="panel-title-row">
-          <div>
-            <h2>系统运行简报</h2>
-            <p class="panel-subtle">最近一段时间系统做了什么、用什么方式做，一屏看清。</p>
-          </div>
-          <span class="panel-subtle"><%= brief.generatedAt || '' %></span>
-        </div>
-        <div class="brief-health-grid dashboard-health-grid">
-          <% (brief.health || []).forEach(function(item) { %>
-          <div class="brief-health-item brief-tone-<%= item.tone || 'info' %>">
-            <span><%= item.label %></span>
-            <strong><%= item.value %></strong>
-          </div>
-          <% }); %>
-          <div class="brief-health-item brief-tone-<%= brief.moa && brief.moa.enabled ? 'success' : 'muted' %>">
-            <span>MoA 模式</span>
-            <strong><%= brief.moa && brief.moa.enabled ? '已开启' : '未开启' %></strong>
-          </div>
-        </div>
-        <% if (brief.moa && brief.moa.latest) { %>
-        <div class="brief-moa-card dashboard-moa-card">
-          <div>
-            <span class="brief-kicker">最近 MoA</span>
-            <strong><%= brief.moa.latest.modeLabel %><%= brief.moa.latest.model ? ' / ' + brief.moa.latest.model : '' %></strong>
-            <p>候选 <%= brief.moa.latest.candidateCount || 0 %> 个<% if ((brief.moa.latest.failedCandidates || 0) > 0) { %>，失败 <%= brief.moa.latest.failedCandidates %> 个<% } %><% if (brief.moa.latest.time) { %>，<%= brief.moa.latest.time %><% } %></p>
-            <% if (brief.moa.latest.note) { %><small><%= brief.moa.latest.note.slice(0, 90) %></small><% } %>
-          </div>
-          <% if (brief.moa.latest.candidates && brief.moa.latest.candidates.length) { %>
-          <div class="brief-model-tags">
-            <% brief.moa.latest.candidates.forEach(function(candidate) { %><code><%= candidate %></code><% }); %>
-          </div>
-          <% } %>
-        </div>
+      <% if (activity.length) { %><%- include('dashboard-activity', {activity,metrics}) %><% } %>
+      <section class="admin-panel activity-brief-panel">
+        <div class="panel-title-row"><h2>系统运行简报</h2><a href="/admin/logs">全部日志 ↗</a></div>
+        <% if (brief?.moa?.latest) { const latest = brief.moa.latest; %>
+          <details class="moa-brief">
+            <summary><%= latest.modeLabel %> · <%= latest.model || '模型未记录' %></summary>
+            <p>候选 <%= latest.candidateCount %> 个 · 失败 <%= latest.failedCandidates %> 个 · <%= latest.time %></p>
+            <p><%= latest.candidates?.join('、') %></p><p><%= latest.note %></p>
+          </details>
         <% } %>
-        <div class="dashboard-action-timeline">
-          <% if (brief.actions && brief.actions.length > 0) { %>
-            <% brief.actions.slice(0, 5).forEach(function(action) { %>
+        <% if (brief?.actions?.length) { %>
+          <% for (const action of brief.actions.slice(0,6)) { %>
             <div class="brief-action">
-              <span class="status-badge status-<%= action.statusClass || 'planned' %>"><%= action.status %></span>
-              <div>
-                <strong><%= action.summary %></strong>
-                <p><%= action.time || '' %><% if (action.method) { %> · <%= action.method %><% } %></p>
-              </div>
+              <span class="status-badge status-<%= action.statusClass %>"><%= action.status %></span>
+              <div><strong><%= action.summary %></strong><p><%= names[action.role] || action.role %> · <%= action.time %><%= action.method && action.method !== '单模型' ? ' · ' + action.method : '' %></p></div>
             </div>
-            <% }); %>
-          <% } else { %>
-            <div class="brief-empty">暂无系统动作记录</div>
           <% } %>
-        </div>
+        <% } else if (agentLogs.length) { %>
+          <% for (const log of agentLogs.slice(0,6)) { %>
+            <div class="brief-action"><span class="agent-badge"><%= names[log.agent_role] || log.agent_role %></span>
+            <div><strong><%= log.action %> · <%= log.detail %></strong><p><%= log.created_at %> · <%= log.ai_provider %> · <%= log.ai_model %></p></div></div>
+          <% } %>
+        <% } else { %><p class="empty-state">尚无运行记录。</p><% } %>
       </section>
+      <% if (enabled && typeof autonomyPlan !== 'undefined' && autonomyPlan.actions?.length) { %>
+        <section class="admin-panel autonomy-panel">
+          <div class="panel-title-row"><h2>运营建议</h2><span class="text-muted">按优先级排列</span></div>
+          <% for (const task of autonomyPlan.actions) { %>
+            <div class="brief-action"><span class="status-badge status-planned"><%= task.priority %></span>
+              <div><strong><%= task.title %></strong><p><%= task.reason %></p></div></div>
+          <% } %>
+        </section>
       <% } %>
-
-      <% if (agentMasterEnabled && typeof autonomyPlan !== 'undefined' && autonomyPlan.actions && autonomyPlan.actions.length > 0) { %>
-      <section class="admin-panel dashboard-section autonomy-panel">
-        <div class="panel-title-row">
-          <div>
-            <h2>AI 自治决策队列</h2>
-            <p class="panel-subtle">系统判断接下来最该优先处理的事项。</p>
-          </div>
-          <span class="panel-subtle"><%= autonomyPlan.generated_at || '' %></span>
-        </div>
-        <div class="autonomy-summary dashboard-autonomy-summary">
-          <span>低质待重写 <strong><%= autonomyPlan.snapshot.qualityBlocked || 0 %></strong></span>
-          <span>JSON 失败 <strong><%= autonomyPlan.snapshot.jsonFailures || 0 %></strong></span>
-          <span>异常 Provider <strong><%= (autonomyPlan.snapshot.unhealthyProviders || []).length %></strong></span>
-          <span>待写计划 <strong><%= autonomyPlan.snapshot.plannedCount || 0 %></strong></span>
-        </div>
-        <div class="autonomy-actions">
-          <% autonomyPlan.actions.slice(0, 4).forEach(function(action) { %>
-            <div class="autonomy-action">
-              <span class="autonomy-priority"><%= action.priority %></span>
-              <div>
-                <strong><%= action.title %></strong>
-                <p><%= action.reason %></p>
-              </div>
-              <code><%= action.taskType %></code>
-            </div>
-          <% }); %>
-        </div>
-      </section>
-      <% } %>
-
-      <section class="admin-panel dashboard-section">
-        <div class="panel-title-row">
-          <div>
-            <h2>最近 Agent 日志</h2>
-            <p class="panel-subtle">只保留最近关键记录，完整筛选请进入日志页。</p>
-          </div>
-          <a href="/admin/logs" class="btn btn-sm btn-outline">查看全部</a>
-        </div>
-        <div class="table-scroll">
-          <table class="admin-table dashboard-log-table">
-            <thead><tr><th>时间</th><th>角色</th><th>操作</th><th>AI</th><th>状态</th><th>详情</th></tr></thead>
-            <tbody>
-              <% if (agentLogs.length > 0) { %>
-                <% agentLogs.slice(0, 10).forEach(function(log) { %>
-                <tr>
-                  <td class="td-time"><%= log.created_at || '' %></td>
-                  <td><span class="agent-badge"><%= roleNames[log.agent_role] || log.agent_role %></span></td>
-                  <td><%= log.action %></td>
-                  <td class="dashboard-ai-cell"><span><%= log.ai_provider || '-' %></span><code><%= log.ai_model || '-' %></code></td>
-                  <td><span class="status-badge status-<%= log.display_status_class || (log.status === 'success' ? 'published' : log.status === 'failed' ? 'archived' : 'planned') %>"><%= log.display_status || log.status %></span></td>
-                  <td class="td-detail"><%= (log.detail || '').slice(0, 72) %></td>
-                </tr>
-                <% }); %>
-              <% } else { %>
-                <tr><td colspan="6" style="text-align:center">暂无日志</td></tr>
-              <% } %>
-            </tbody>
-          </table>
-        </div>
-      </section>
     </div>
-
     <aside class="dashboard-side-column">
-      <section class="admin-panel dashboard-section dashboard-action-panel">
-        <div class="panel-title-row">
-          <div>
-            <h2>手动触发</h2>
-            <p class="panel-subtle"><%= agentMasterEnabled ? '偶尔需要人工介入时使用。' : 'AI Agent 总开关已关闭，所有手动 AI 操作已禁用。' %></p>
-          </div>
-        </div>
-        <div class="dashboard-trigger-grid">
-          <form method="POST" action="/admin/trigger/news_collector">
-            <input type="hidden" name="csrf_token" value="<%= csrfToken %>"><button class="btn btn-outline" <%= agentMasterEnabled ? '' : 'disabled' %> title="<%= agentMasterEnabled ? '手动采集资讯' : 'AI Agent 总开关已关闭' %>">采集资讯</button>
-          </form>
-          <form method="POST" action="/admin/trigger/plan_structure">
-            <input type="hidden" name="csrf_token" value="<%= csrfToken %>"><button class="btn btn-outline" <%= agentMasterEnabled ? '' : 'disabled' %> title="<%= agentMasterEnabled ? '手动规划结构' : 'AI Agent 总开关已关闭' %>">规划结构</button>
-          </form>
-          <form method="POST" action="/admin/trigger/generate_content">
-            <input type="hidden" name="csrf_token" value="<%= csrfToken %>"><button class="btn btn-outline" <%= agentMasterEnabled ? '' : 'disabled' %> title="<%= agentMasterEnabled ? '手动生成文章' : 'AI Agent 总开关已关闭' %>">生成文章</button>
-          </form>
-          <form method="POST" action="/admin/trigger/seo_update">
-            <input type="hidden" name="csrf_token" value="<%= csrfToken %>"><button class="btn btn-outline" <%= agentMasterEnabled ? '' : 'disabled' %> title="<%= agentMasterEnabled ? '手动执行 SEO 更新' : 'AI Agent 总开关已关闭' %>">SEO 更新</button>
-          </form>
-          <form method="POST" action="/admin/trigger/seo_expert_audit">
-            <input type="hidden" name="csrf_token" value="<%= csrfToken %>"><button class="btn btn-outline" <%= agentMasterEnabled ? '' : 'disabled' %> title="<%= agentMasterEnabled ? '手动执行 SEO 审计' : 'AI Agent 总开关已关闭' %>">SEO 审计</button>
-          </form>
-          <form method="POST" action="/admin/trigger/analyze">
-            <input type="hidden" name="csrf_token" value="<%= csrfToken %>"><button class="btn btn-outline" <%= agentMasterEnabled ? '' : 'disabled' %> title="<%= agentMasterEnabled ? '手动执行数据分析' : 'AI Agent 总开关已关闭' %>">数据分析</button>
-          </form>
-          <form method="POST" action="/admin/trigger/user_test">
-            <input type="hidden" name="csrf_token" value="<%= csrfToken %>"><button class="btn btn-outline" <%= agentMasterEnabled ? '' : 'disabled' %> title="<%= agentMasterEnabled ? '手动执行用户测评' : 'AI Agent 总开关已关闭' %>">用户测评</button>
-          </form>
-        </div>
+      <section class="admin-panel search-overview">
+        <div class="panel-title-row"><h2>搜索与收录</h2><a href="/admin/indexing">查看诊断 ↗</a></div>
+        <div class="search-coverage"><strong><%= catalog.eligible %></strong> / <%= stats.totalArticles %> 篇符合站内标准</div>
+        <progress aria-label="符合站内标准" max="<%= Math.max(stats.totalArticles,1) %>" value="<%= catalog.eligible %>"></progress>
+        <dl>
+          <div><dt><a href="/admin/articles?status=blocked">质量拦截</a></dt><dd><%= catalog.blocked %> 篇</dd></div>
+          <div><dt>未检测到外部链接</dt><dd><%= catalog.withoutSources %> 篇</dd></div>
+          <div><dt>等待网址推送</dt><dd><%= ui.waiting || 0 %> 条</dd></div>
+        </dl>
+        <p class="panel-subtle">实际收录以搜索引擎的检查结果为准。</p>
       </section>
-
-      <section class="admin-panel dashboard-section dashboard-agent-panel">
-        <div class="panel-title-row">
-          <div>
-            <h2>Agent 状态</h2>
-            <p class="panel-subtle">优先看运行中和异常，空闲不再抢视觉焦点。</p>
-          </div>
-          <a href="/admin/logs" class="btn btn-sm btn-outline">日志</a>
-        </div>
+      <section class="admin-panel dashboard-agent-panel">
+        <div class="panel-title-row"><h2>Agent 状态</h2><a href="/admin/logs">日志 ↗</a></div>
         <div class="dashboard-agent-strip">
-          <span><strong><%= workingCount %></strong> 工作中</span>
-          <span><strong><%= attentionCount %></strong> 需关注</span>
-          <span><strong><%= idleCount %></strong> <%= agentMasterEnabled ? '空闲' : '已停止' %></span>
+          <span><strong><%= working %></strong>运行中</span>
+          <span><strong><%= flagged %></strong>需关注</span>
+          <span><strong><%= states.length %></strong>全部角色</span>
         </div>
-        <div class="dashboard-agent-list">
-          <% statusList.forEach(function(item) { %>
-          <div class="dashboard-agent-row dashboard-agent-<%= item.status %>">
-            <span class="status-dot <%= item.dotClass %>"></span>
-            <strong><%= item.name %></strong>
-            <span><%= item.statusLabel %></span>
-            <small title="<%= item.text %>"><%= item.text.replace(/^工作中：|^已完成：|^异常：|^待重写：/, '').slice(0, 52) %></small>
-          </div>
-          <% }); %>
-        </div>
+        <details class="role-list" <%= working || flagged ? 'open' : '' %>><summary>角色明细</summary>
+          <% for (const item of states) { %>
+            <div class="dashboard-agent-row"><span class="status-dot <%= item.dot %>"></span>
+              <strong><%= item.name %></strong><span><%= item.label %></span><small><%= item.text %></small></div>
+          <% } %>
+        </details>
       </section>
+      <%- include('dashboard-tasks',{enabled,hasProviders}) %>
     </aside>
   </div>
 </div>

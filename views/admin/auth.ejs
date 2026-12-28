@@ -1,0 +1,33 @@
+<% const brand = typeof siteTitle !== 'undefined' && siteTitle ? siteTitle : 'AI 智能网站'; %>
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title><%= setup ? '初始化' : '后台登录' %> · <%= brand %></title>
+  <%- include('appearance') %>
+</head>
+<body class="admin-body login-page">
+  <button type="button" class="console-icon auth-mode" data-console-mode aria-label="切换明暗模式"><%- include('../partials/icon',{name:'moon'}) %><%- include('../partials/icon',{name:'sun'}) %></button>
+  <main class="login-card">
+    <a href="/" class="console-brand"><%- include('../partials/brand') %><span><%= brand %></span></a>
+    <h1><%= setup ? '初始化管理后台' : '登录管理后台' %></h1>
+    <% if (setup) { %><p class="text-muted">输入服务启动日志中的一次性令牌，设置管理员密码。</p><% } %>
+    <% if (typeof error !== 'undefined' && error) { %><div class="alert alert-error" role="alert"><%= error %></div><% } %>
+    <form method="POST" action="<%= setup ? '/admin/setup' : '/admin/login' %>">
+      <% if (setup) { %><div class="form-group"><label for="setup-token">一次性初始化令牌</label><input id="setup-token" type="password" name="setup_token" required autocomplete="one-time-code" autofocus></div><% } %>
+      <div class="form-group">
+        <label for="login-password"><%= setup ? '设置密码' : '管理密码' %></label>
+        <div class="password-box">
+          <input id="login-password" type="password" name="password" required <%- setup ? 'minlength="12" autocomplete="new-password" placeholder="至少 12 位"' : 'autofocus autocomplete="current-password" placeholder="请输入管理密码"' %>>
+          <button class="console-icon" type="button" data-show-password aria-label="显示密码" aria-pressed="false"><%- include('../partials/icon',{name:'eye'}) %></button>
+        </div>
+      </div>
+      <% if (setup) { %><div class="form-group"><label for="confirm-password">确认密码</label><input id="confirm-password" type="password" name="password2" required minlength="12" autocomplete="new-password"></div><% } %>
+      <button type="submit" class="btn btn-primary btn-block btn-lg"><%= setup ? '完成初始化' : '登录' %><%- include('../partials/icon',{name:'arrow'}) %></button>
+    </form>
+    <a class="auth-home" href="/">返回网站首页</a>
+  </main>
+  <script src="/js/admin.js?v=11"></script>
+</body>
+</html>

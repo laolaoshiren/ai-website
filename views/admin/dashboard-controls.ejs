@@ -1,0 +1,21 @@
+<section class="admin-panel dashboard-hero">
+  <div class="overview-state">
+    <span class="state-emblem <%= tone %>"><%- include('../partials/icon', {name:tone === 'attention' ? 'warn' : 'activity'}) %></span>
+    <div><h2><%= headline %></h2><p><%= detail %></p></div>
+  </div>
+  <div class="automation-toggles">
+    <% for (const control of [
+      { name:'AI Agent 总开关', path:'/admin/ai-agent-control', on:enabled, disabled:false },
+      { name:'自动循环', path:'/admin/toggle-loop', on:loopEnabled, disabled:!enabled },
+    ]) { %>
+      <form method="POST" action="<%= control.path %>" class="switch-form" data-dashboard-action>
+        <input type="hidden" name="csrf_token" value="<%= csrfToken %>">
+        <input type="hidden" name="enabled" value="<%= control.on ? '0' : '1' %>">
+        <button type="submit" role="switch" aria-checked="<%= control.on %>" <%= control.disabled ? 'disabled' : '' %>
+            <% if (control.path === '/admin/ai-agent-control' && enabled) { %>onclick="return confirm('将停止自动任务、手动 AI 操作和正在执行的请求，确认关闭？')"<% } %>>
+          <%= control.name %><span class="switch-track" aria-hidden="true"></span>
+        </button>
+      </form>
+    <% } %>
+  </div>
+</section>

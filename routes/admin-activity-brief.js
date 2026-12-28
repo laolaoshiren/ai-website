@@ -115,6 +115,24 @@ function buildHealth(stats = {}, logs = []) {
   ];
 }
 
+function buildWeeklyActivity(data, timestamp = Date.now()) {
+  const day = 86400000;
+  const local = timestamp + 8 * 3600000;
+  const rows = new Map();
+  for (let index = 6; index >= 0; index--) {
+    const date = new Date(local - index * day).toISOString().slice(0, 10);
+    rows.set(date, { date, views: 0, published: 0, errors: 0 });
+  }
+  function add(time, key) {
+    const row = rows.get(String(time || '').slice(0, 10));
+    if (row) row[key]++;
+  }
+  for (const event of data.analytics) if (event.event_type === 'pageview') add(event.created_at, 'views');
+  for (const page of data.pages) if (page.status === 'published') add(page.published_at, 'published');
+  for (const log of data.agent_logs) if (['failed', 'error'].includes(log.status)) add(log.created_at, 'errors');
+  return [...rows.values()];
+}
+
 function buildActivityBrief({ logs = [], stats = {}, config = {} } = {}) {
   const latestMoA = buildLatestMoA(logs);
   return {
@@ -129,6 +147,7 @@ function buildActivityBrief({ logs = [], stats = {}, config = {} } = {}) {
 }
 
 module.exports = {
+  buildWeeklyActivity,
   buildActivityBrief,
   buildActions,
   buildLatestMoA,

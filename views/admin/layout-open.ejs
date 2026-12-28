@@ -1,33 +1,55 @@
+<%
+ const currentAdminPath = typeof currentPath === 'string' ? currentPath : '/admin';
+ const consoleTitle = typeof siteTitle === 'string' && siteTitle ? siteTitle : 'AI 智能网站';
+ const navGroups = [
+   ['概览', [['/admin','控制面板','dashboard'], ['/admin/indexing','搜索与收录','globe']]],
+   ['内容', [['/admin/articles','文章管理','article'], ['/admin/categories','栏目管理','folder'], ['/admin/templates','模板设置','theme'], ['/admin/ads','广告管理','sound'], ['/admin/friend-links','友情链接','link']]],
+   ['自动运营', [['/admin/providers','AI 提供商','chip'], ['/admin/model-rankings','模型排行','chart'], ['/admin/schedules','定时任务','calendar'], ['/admin/logs','Agent 日志','logs']]],
+   ['系统', [['/admin/settings','系统设置','settings'], ['/admin/backup','备份还原','backup'], ['/admin/update','系统更新','refresh']]],
+ ];
+ const isCurrentSection = path => currentAdminPath === path || (path !== '/admin' && currentAdminPath.startsWith(path + '/'));
+ const section = navGroups.find(group => group[1].some(item => isCurrentSection(item[0])));
+%>
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title><%= title %> - AI 智能网站后台</title>
-  <link rel="stylesheet" href="/css/admin.css?v=10">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title><%= title %> · <%= consoleTitle %> 后台</title>
+  <%- include('appearance') %>
 </head>
 <body class="admin-body">
+  <a class="skip-admin" href="#console-main">跳至主要操作</a>
   <div class="admin-layout">
-    <aside class="admin-sidebar">
-      <div class="sidebar-header"><span class="sidebar-icon">🤖</span><span class="sidebar-title">AI 控制台</span></div>
-      <nav class="sidebar-nav">
-        <a href="/admin" class="sidebar-link<%= currentPath === '/admin' ? ' active' : '' %>">📊 控制面板</a>
-        <a href="/admin/articles" class="sidebar-link<%= currentPath.startsWith('/admin/articles') ? ' active' : '' %>">📝 文章管理</a>
-        <a href="/admin/indexing" class="sidebar-link<%= currentPath === '/admin/indexing' ? ' active' : '' %>">搜索与收录</a>
-        <a href="/admin/categories" class="sidebar-link<%= currentPath.startsWith('/admin/categories') ? ' active' : '' %>">📂 栏目管理</a>
-        <a href="/admin/providers" class="sidebar-link<%= currentPath.startsWith('/admin/providers') ? ' active' : '' %>">🤖 AI 提供商</a>
-        <a href="/admin/model-rankings" class="sidebar-link<%= currentPath.startsWith('/admin/model-rankings') ? ' active' : '' %>">🧠 模型排行</a>
-        <a href="/admin/schedules" class="sidebar-link<%= currentPath.startsWith('/admin/schedules') ? ' active' : '' %>">⏰ 定时任务</a>
-        <a href="/admin/logs" class="sidebar-link<%= currentPath.startsWith('/admin/logs') ? ' active' : '' %>">📜 Agent 日志</a>
-        <a href="/admin/ads" class="sidebar-link<%= currentPath.startsWith('/admin/ads') ? ' active' : '' %>">📢 广告管理</a>
-        <a href="/admin/friend-links" class="sidebar-link<%= currentPath.startsWith('/admin/friend-links') ? ' active' : '' %>">🔗 友情链接</a>
-        <a href="/admin/templates" class="sidebar-link<%= currentPath.startsWith('/admin/templates') ? ' active' : '' %>">🎨 模板设置</a>
-        <a href="/admin/backup" class="sidebar-link<%= currentPath.startsWith('/admin/backup') ? ' active' : '' %>">💾 备份还原</a>
-        <a href="/admin/update" class="sidebar-link<%= currentPath.startsWith('/admin/update') ? ' active' : '' %>">⬆️ 系统更新</a>
-        <a href="/admin/settings" class="sidebar-link<%= currentPath === '/admin/settings' ? ' active' : '' %>">⚙️ 系统设置</a>
-        <div class="sidebar-divider"></div>
-        <a href="/" class="sidebar-link" target="_blank">🌐 查看网站</a>
-        <a href="https://github.com/laolaoshiren/ai-website" class="sidebar-link" target="_blank">⭐ GitHub</a>
-        <a href="/admin/logout" class="sidebar-link">🚪 退出登录</a>
+    <aside class="admin-sidebar" id="console-nav" aria-label="管理导航">
+      <div class="sidebar-header">
+        <a class="console-brand" href="/admin"><%- include('../partials/brand') %><span><%= consoleTitle %></span></a>
+        <button type="button" class="console-icon close-sidebar" aria-label="关闭导航" data-close-nav><%- include('../partials/icon',{name:'close'}) %></button>
+      </div>
+      <nav class="sidebar-nav" aria-label="后台功能">
+        <% for (const [group, items] of navGroups) { %>
+          <section><h2><%= group %></h2>
+          <% for (const [path, label, icon] of items) { %>
+            <a href="<%= path %>" class="sidebar-link<%= isCurrentSection(path) ? ' active' : '' %>" <%- isCurrentSection(path) ? 'aria-current="page"' : '' %>>
+              <%- include('../partials/icon', {name:icon}) %><span><%= label %></span>
+            </a>
+          <% } %>
+          </section>
+        <% } %>
       </nav>
+      <div class="sidebar-account">
+        <a class="sidebar-link" href="https://github.com/laolaoshiren/ai-website" target="_blank" rel="noopener"><%- include('../partials/icon',{name:'diagonal'}) %>项目仓库</a>
+        <a class="sidebar-link" href="/admin/logout"><%- include('../partials/icon',{name:'logout'}) %>退出登录</a>
+      </div>
     </aside>
-    <main class="admin-main">
+    <div class="nav-mask" data-close-nav hidden></div>
+    <div class="console-workspace">
+      <header class="console-bar">
+        <button type="button" class="console-icon open-sidebar" aria-controls="console-nav" aria-expanded="false" aria-label="展开导航"><%- include('../partials/icon',{name:'menu'}) %></button>
+        <div class="console-crumb"><span><%= section ? section[0] : '运营后台' %></span><i>/</i><strong><%= title %></strong></div>
+        <div class="console-tools">
+          <a href="/" target="_blank" rel="noopener"><%- include('../partials/icon',{name:'diagonal'}) %>查看网站</a>
+          <button type="button" class="console-icon" data-console-mode aria-label="切换明暗模式"><%- include('../partials/icon',{name:'moon'}) %><%- include('../partials/icon',{name:'sun'}) %></button>
+        </div>
+      </header>
+      <main class="admin-main" id="console-main" tabindex="-1">

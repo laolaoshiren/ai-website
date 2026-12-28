@@ -1,10 +1,10 @@
 <%- include('layout-open') %>
 <div class="admin-page">
   <div class="page-header-bar">
-    <h1>🔗 友情链接</h1>
-    <div class="header-actions"><button class="btn btn-primary" onclick="document.getElementById('addLink').style.display='block'">➕ 添加链接</button></div>
+    <h1>友情链接</h1>
+    <div class="header-actions"><button class="btn btn-primary" onclick="document.getElementById('addLink').style.display='block'"><%- include('../partials/icon',{name:'plus'}) %>添加链接</button></div>
   </div>
-  <% if (typeof success !== 'undefined' && success) { %><div class="alert alert-success">✅ 操作成功</div><% } %>
+  <% if (typeof success !== 'undefined' && success) { %><div class="alert alert-success">操作成功</div><% } %>
   <% if (typeof error !== 'undefined' && error) { %><div class="alert alert-error"><%= error %></div><% } %>
 
   <div id="addLink" class="admin-panel" style="display:none">
@@ -18,7 +18,7 @@
         <div class="form-group"><label>简介</label><input type="text" name="description" placeholder="一句话介绍"></div>
         <div class="form-group"><label>排序</label><input type="number" name="sort_order" value="0" min="0"></div>
       </div>
-      <div class="form-actions"><button type="submit" class="btn btn-primary">💾 保存</button><button type="button" class="btn btn-outline" onclick="document.getElementById('addLink').style.display='none'">取消</button></div>
+      <div class="form-actions"><button type="submit" class="btn btn-primary">保存</button><button type="button" class="btn btn-outline" onclick="document.getElementById('addLink').style.display='none'">取消</button></div>
     </form>
   </div>
 
@@ -35,8 +35,8 @@
           <td><span class="status-badge <%= link.enabled ? 'status-published' : 'status-archived' %>"><%= link.enabled ? '启用' : '禁用' %></span></td>
           <td><%= link.sort_order || 0 %></td>
           <td class="td-actions">
-            <form method="POST" action="/admin/friend-links/<%= link.id %>/toggle" style="display:inline"><input type="hidden" name="csrf_token" value="<%= csrfToken %>"><button class="btn btn-sm btn-outline"><%= link.enabled ? '⏸' : '▶️' %></button></form>
-            <form method="POST" action="/admin/friend-links/<%= link.id %>/delete" style="display:inline"><input type="hidden" name="csrf_token" value="<%= csrfToken %>"><button class="btn btn-sm btn-outline" onclick="return confirm('确认删除？')">🗑️</button></form>
+            <form method="POST" action="/admin/friend-links/<%= link.id %>/toggle" style="display:inline"><input type="hidden" name="csrf_token" value="<%= csrfToken %>"><button class="btn btn-sm btn-outline"><%= link.enabled ? '停用' : '启用' %></button></form>
+            <form method="POST" action="/admin/friend-links/<%= link.id %>/delete" style="display:inline"><input type="hidden" name="csrf_token" value="<%= csrfToken %>"><button class="btn btn-sm btn-outline" onclick="return confirm('确认删除？')">删除</button></form>
           </td>
         </tr>
         <% }); %>
@@ -44,7 +44,7 @@
     </table>
   </div>
   <% } else { %>
-  <div class="empty-state"><p>🔗 暂无友情链接</p></div>
+  <div class="empty-state"><p>暂无友情链接</p></div>
   <% } %>
 </div>
 <%- include('layout-close') %>
