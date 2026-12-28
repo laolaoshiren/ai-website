@@ -12,8 +12,8 @@ const { testConnection } = require('../ai/client');
 const { buildPagination } = require('./pagination');
 const { AGENT_ROLES, AGENT_ROLE_NAMES, buildAgentStatuses } = require('./agent-status');
 const { enrichAgentLogsAI } = require('./agent-log-ai');
-const { buildActivityBrief } = require('./admin-activity-brief');
-const { checkPublication, REASONS } = require('../utils/publication');
+const { buildActivityBrief, buildWeeklyActivity } = require('./admin-activity-brief');
+const { checkPublication, getPublicationCatalog, REASONS } = require('../utils/publication');
 const { validateCategoryInput } = require('../ai/category-policy');
 const { listFrontendThemes, resolveFrontendTheme, isValidFrontendTheme } = require('./frontend-theme');
 const { BACKUP_SECTIONS, buildBackupZip, inspectBackupInput, normalizeSections, restoreBackup } = require('../utils/admin-backup');
@@ -295,6 +295,9 @@ router.use(requireAuth);
 // 注入 CSRF token 到所有模板
 router.use((req, res, next) => {
   res.locals.csrfToken = req.session?.csrf || '';
+  res.set('Cache-Control', 'private, no-store');
+  res.set('X-Robots-Tag', 'noindex, nofollow');
+  res.locals.consoleAgentEnabled = isAIAgentEnabled();
   next();
 });
 
@@ -403,6 +406,12 @@ router.get('/', (req, res) => {
   try { rageStatus = require('../scheduler').getRageModeStatus(); } catch {}
   const workMode = config.work_mode || 'smart';
   const activityBrief = buildActivityBrief({ logs: rawAgentLogs, stats, config });
+  res.locals.overview = {
+    activity: buildWeeklyActivity(db.getDb()),
+    storage: db.getPersistenceStatus(),
+    catalog: getPublicationCatalog().summary,
+    waiting: db.getIndexJobs().filter(job => ['pending', 'retrying'].includes(job.state)).length,
+  };
   const automationRuntimeStatus = getAutomationRuntimeStatus();
   let autonomyPlan = { snapshot: {}, actions: [] };
   try { autonomyPlan = require('../ai/autonomy-director').buildCurrentAutonomyPlan(db.getDb()); } catch {}
@@ -903,13 +912,15 @@ function publicationError(article) {
 }
 
 router.get('/articles', (req, res) => {
-  const status = req.query.status || null;
-  const q = (req.query.q || '').trim();
+  const status = ['draft', 'planned', 'writing', 'published', 'archived', 'blocked'].includes(req.query.status) ? req.query.status : null;
+  const q = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 150) : '';
   const sort = req.query.sort || 'newest';
   const cat = req.query.cat || '';
   const limit = 20;
 
-  let allPages = db.getAllPages(status);
+  const catalog = getPublicationCatalog();
+  let allPages = db.getAllPages(status === 'blocked' ? 'published' : status);
+  if (status === 'blocked') allPages = allPages.filter(p => !catalog.byId.get(p.id)?.indexable);
 
   // 栏目筛选
   if (cat) {
@@ -944,7 +955,10 @@ router.get('/articles', (req, res) => {
     basePath: '/admin/articles',
     query: { q, status, sort, cat },
   });
-  const pages = allPages.slice(pagination.offset, pagination.offset + pagination.perPage);
+  const pages = allPages.slice(pagination.offset, pagination.offset + pagination.perPage).map(page => ({
+    ...page,
+    blockedReasons: (catalog.byId.get(page.id)?.reasons || []).map(reason => REASONS[reason] || reason),
+  }));
   const categories = db.getCategories();
   res.render('admin/articles', { title: '文章管理', pages, status, q, sort, cat, pagination, total, categories, csrfToken: req.session?.csrf || '', success: req.query.success, error: req.query.error });
 });
@@ -1136,7 +1150,9 @@ router.post('/trigger/:taskType', requireCsrf, async (req, res) => {
   const { taskType } = req.params;
   try {
     if (rejectDisabledAIAgentRedirect(res)) return;
-    if (db.getAIProviders().filter(p => p.enabled).length === 0) return res.redirect('/admin?error=' + encodeURIComponent('请先添加 AI 提供商'));
+    if (!['news_collector', 'seo_update', 'model_rank_update'].includes(taskType) && !db.getAIProviders().some(p => p.enabled)) {
+      return res.redirect('/admin?error=' + encodeURIComponent('请先添加 AI 提供商'));
+    }
     const { executeTask } = require('../scheduler');
     executeTask(taskType).catch(err => {
       if (!isMasterSwitchCancellation(err)) console.error(`任务 ${taskType} 失败:`, err);

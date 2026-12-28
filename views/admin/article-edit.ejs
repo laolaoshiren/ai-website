@@ -7,7 +7,7 @@
   <% if (typeof success !== 'undefined' && success) { %><div class="alert alert-success"><%= success %></div><% } %>
   <% if (typeof error !== 'undefined' && error) { %><div class="alert alert-error"><%= error %></div><% } %>
 
-  <form method="POST" action="/admin/articles/save">
+  <form method="POST" action="/admin/articles/save" data-article-editor>
       <input type="hidden" name="csrf_token" value="<%= csrfToken %>">
     <% if (article && article.id) { %><input type="hidden" name="id" value="<%= article.id %>"><% } %>
 
@@ -17,19 +17,21 @@
         <div class="form-group form-group-full"><label>标题</label><input type="text" name="title" value="<%= article ? article.title : '' %>" required></div>
         <div class="form-group"><label>URL 标识</label><input type="text" name="slug" value="<%= article ? article.slug : '' %>" placeholder="自动生成"></div>
         <div class="form-group"><label>栏目</label>
-          <select name="category_id"><option value="">未分类</option><% categories.forEach(function(cat) { %><option value="<%= cat.id %>" <%= article && article.category_id === cat.id ? 'selected' : '' %>><%= cat.name %></option><% }); %></select>
+          <select name="category_id"><option value="">自动选择有效栏目</option><% categories.forEach(function(cat) { %><option value="<%= cat.id %>" <%= article && article.category_id === cat.id ? 'selected' : '' %>><%= cat.name %></option><% }); %></select>
         </div>
         <div class="form-group form-group-full"><label>摘要</label><textarea name="summary" rows="2"><%= article ? article.summary : '' %></textarea></div>
       </div>
     </div>
 
     <div class="admin-panel">
-      <h2>文章内容</h2>
+      <div class="panel-title-row"><h2>文章内容</h2><output class="text-muted" data-length></output></div>
       <div class="form-group"><label>正文（Markdown 格式）</label>
         <textarea name="content_md" rows="20" class="editor-textarea"><%= article ? article.content_md : '' %></textarea>
       </div>
       <% if (article && article.id) { %>
-      <div class="form-actions"><button type="submit" formaction="/admin/articles/<%= article.id %>/polish" class="btn btn-outline" formmethod="POST">✨ AI 润色（提升文章质量）</button></div>
+      <div class="form-actions"><button type="submit" formaction="/admin/articles/<%= article.id %>/polish" class="btn btn-outline" data-polish formmethod="POST" <%= typeof consoleAgentEnabled !== 'undefined' && !consoleAgentEnabled ? 'disabled' : '' %>>AI 润色</button>
+        <span class="text-muted" data-polish-hint><%= typeof consoleAgentEnabled !== 'undefined' && !consoleAgentEnabled ? '总开关已关闭' : '仅处理已保存的版本' %></span>
+      </div>
       <% } %>
     </div>
 
@@ -50,6 +52,7 @@
             <option value="draft" <%= article && article.status === 'draft' ? 'selected' : '' %>>草稿</option>
             <option value="published" <%= article && article.status === 'published' ? 'selected' : '' %>>已发布</option>
             <option value="planned" <%= article && article.status === 'planned' ? 'selected' : '' %>>计划中</option>
+            <option value="archived" <%= article && article.status === 'archived' ? 'selected' : '' %>>已归档</option>
           </select>
         </div>
         <div class="form-group"><label><input type="checkbox" name="featured" <%= article && article.featured ? 'checked' : '' %>> 设为精选推荐</label></div>
@@ -57,7 +60,7 @@
     </div>
 
     <div class="form-actions" style="margin-top:1.5rem">
-      <button type="submit" class="btn btn-primary btn-lg">💾 保存文章</button>
+      <button type="submit" class="btn btn-primary btn-lg">保存文章</button>
       <a href="/admin/articles" class="btn btn-outline btn-lg">取消</a>
     </div>
   </form>

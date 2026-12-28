@@ -1,10 +1,10 @@
 <%- include('layout-open') %>
 <div class="admin-page">
   <div class="page-header-bar">
-    <h1>📂 栏目管理</h1>
-    <div class="header-actions"><button class="btn btn-primary" onclick="document.getElementById('addCat').style.display='block'">➕ 新增栏目</button></div>
+    <h1>栏目管理</h1>
+    <div class="header-actions"><button class="btn btn-primary" onclick="document.getElementById('addCat').style.display='block'"><%- include('../partials/icon',{name:'plus'}) %>新增栏目</button></div>
   </div>
-  <% if (typeof success !== 'undefined' && success) { %><div class="alert alert-success">✅ 操作成功</div><% } %>
+  <% if (typeof success !== 'undefined' && success) { %><div class="alert alert-success">操作成功</div><% } %>
   <% if (typeof error !== 'undefined' && error) { %><div class="alert alert-error"><%= error %></div><% } %>
 
   <div id="addCat" class="admin-panel" style="display:none">
@@ -17,7 +17,7 @@
         <div class="form-group"><label>简介</label><input type="text" name="description"></div>
         <div class="form-group"><label>排序</label><input type="number" name="sort_order" value="0"></div>
       </div>
-      <div class="form-actions"><button type="submit" class="btn btn-primary">💾 保存</button><button type="button" class="btn btn-outline" onclick="document.getElementById('addCat').style.display='none'">取消</button></div>
+      <div class="form-actions"><button type="submit" class="btn btn-primary">保存</button><button type="button" class="btn btn-outline" onclick="document.getElementById('addCat').style.display='none'">取消</button></div>
     </form>
   </div>
 
@@ -38,7 +38,7 @@
               <button type="button" class="btn btn-sm btn-outline" onclick="var row=document.getElementById('editCat-<%= cat.id %>'); row.style.display=row.style.display==='none'?'table-row':'none'">编辑</button>
               <form method="POST" action="/admin/categories/<%= cat.id %>/delete" style="display:inline">
                 <input type="hidden" name="csrf_token" value="<%= csrfToken %>">
-                <button type="submit" class="btn btn-sm btn-outline" onclick="return confirm('删除栏目后文章将变为未分类，确认？')">🗑️ 删除</button></form>
+                <button type="submit" class="btn btn-sm btn-outline" onclick="return confirm('该栏目下的文章会自动转入其他有效栏目。确认删除此栏目？')">删除</button></form>
             </td>
           </tr>
           <tr id="editCat-<%= cat.id %>" class="category-edit-row" style="display:none">

@@ -1,30 +1,33 @@
 <%- include('layout-open') %>
-<div class="admin-page">
+<div class="admin-page articles-page">
   <div class="page-header-bar">
     <h1>文章管理</h1>
     <div class="header-actions">
-      <a href="/admin/articles/new" class="btn btn-primary">新建文章</a>
+      <a href="/admin/articles/new" class="btn btn-primary"><%- include('../partials/icon',{name:'plus'}) %>新建文章</a>
     </div>
   </div>
 
   <% if (typeof success !== 'undefined' && success) { %><div class="alert alert-success">操作成功</div><% } %>
   <% if (typeof error !== 'undefined' && error) { %><div class="alert alert-error"><%= error %></div><% } %>
 
-  <div class="admin-panel" style="padding:1rem 1.5rem">
+  <div class="admin-panel article-filters">
     <form method="GET" action="/admin/articles" class="list-filter-form">
-      <input type="text" name="q" value="<%= q || '' %>" placeholder="搜索标题 / 摘要 / 关键词..." class="filter-input">
-      <select name="status" class="filter-select">
+      <input type="search" name="q" value="<%= q || '' %>" placeholder="标题、摘要或关键词" aria-label="搜索文章" class="filter-input">
+      <select name="status" class="filter-select" aria-label="发布状态">
         <option value="">全部状态</option>
         <option value="published" <%= status === 'published' ? 'selected' : '' %>>已发布</option>
         <option value="planned" <%= status === 'planned' ? 'selected' : '' %>>计划中</option>
+        <option value="writing" <%= status === 'writing' ? 'selected' : '' %>>写作中</option>
+        <option value="blocked" <%= status === 'blocked' ? 'selected' : '' %>>已拦截</option>
         <option value="draft" <%= status === 'draft' ? 'selected' : '' %>>草稿</option>
+        <option value="archived" <%= status === 'archived' ? 'selected' : '' %>>已归档</option>
       </select>
-      <select name="sort" class="filter-select">
+      <select name="sort" class="filter-select" aria-label="排序">
         <option value="newest" <%= sort === 'newest' ? 'selected' : '' %>>最新发布</option>
         <option value="oldest" <%= sort === 'oldest' ? 'selected' : '' %>>最早发布</option>
         <option value="views" <%= sort === 'views' ? 'selected' : '' %>>阅读量排序</option>
       </select>
-      <select name="cat" class="filter-select">
+      <select name="cat" class="filter-select" aria-label="按栏目筛选">
         <option value="">全部栏目</option>
         <% categories.forEach(function(c) { %>
           <option value="<%= c.id %>" <%= cat == c.id ? 'selected' : '' %>><%= c.name %></option>
@@ -45,7 +48,7 @@
   </div>
 
   <div class="admin-panel">
-    <table class="admin-table">
+    <table class="admin-table articles-table">
       <thead>
         <tr>
           <th>标题</th>
@@ -59,12 +62,16 @@
       </thead>
       <tbody>
         <% if (pages.length > 0) { %>
-          <% var statusMap = { published: '已发布', planned: '计划中', draft: '草稿', archived: '已归档' }; %>
+          <% var statusMap = { published: '已发布', planned: '计划中', writing: '写作中', draft: '草稿', archived: '已归档' }; %>
           <% pages.forEach(function(p) { %>
             <tr>
-              <td class="td-title"><%= p.title %></td>
+              <td class="td-title">
+                <a href="/admin/articles/<%= p.id %>/edit"><%= p.title %></a>
+                <% if (p.blockedReasons?.length) { %><small class="text-warning"><%= p.blockedReasons.join('、') %></small><% } %>
+                <% if (p.status === 'planned' && p.next_retry_at) { %><small>下次重试 <%= p.next_retry_at %></small><% } %>
+              </td>
               <td><%= p.category_name || '-' %></td>
-              <td><span class="status-badge status-<%= p.status %>"><%= statusMap[p.status] || p.status %></span></td>
+              <td><span class="status-badge status-<%= p.blockedReasons?.length ? 'quality' : p.status %>"><%= p.blockedReasons?.length ? '已拦截' : statusMap[p.status] || p.status %></span></td>
               <td>
                 <% if (p.cover_image && p.image_review_status === 'pass') { %>
                   <a href="<%= p.cover_image %>" target="_blank" class="article-image-badge has-image" title="<%= p.image_provider ? ('提供商: ' + p.image_provider) : '已配图' %>">已配图</a>
@@ -72,11 +79,11 @@
                   <span class="article-image-badge no-image">无图</span>
                 <% } %>
               </td>
-              <td><%= p.view_count || 0 %></td>
+              <td><%= p.view_count || 0 %><span class="mobile-unit"> 次阅读</span></td>
               <td class="td-time"><%= p.created_at || '' %></td>
               <td class="td-actions">
                 <a href="/admin/articles/<%= p.id %>/edit" class="btn btn-sm btn-outline">编辑</a>
-                <% if (p.status === 'published') { %>
+                <% if (p.status === 'published' && !p.blockedReasons?.length) { %>
                   <a href="/article/<%= p.slug %>" target="_blank" class="btn btn-sm btn-outline">查看</a>
                 <% } %>
                 <% if (p.status === 'planned' || p.status === 'draft') { %>
@@ -88,7 +95,7 @@
                 <% } %>
                 <form method="POST" action="/admin/articles/<%= p.id %>/delete" style="display:inline">
                   <input type="hidden" name="csrf_token" value="<%= csrfToken %>">
-                  <button class="btn btn-sm btn-outline" onclick="return confirm('确认删除？')">删除</button>
+                  <button class="btn btn-sm btn-outline delete-link" onclick="return confirm('确认删除这篇文章？')">删除</button>
                 </form>
               </td>
             </tr>

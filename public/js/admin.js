@@ -34,3 +34,176 @@ document.addEventListener('submit', async event => {
     if (button) { button.disabled = false; button.textContent = label; }
   }
 });
+
+// Light/dark modes are independent from the public reading preference.
+(() => {
+  const root = document.documentElement;
+  const mode = document.querySelector('[data-console-mode]');
+  mode?.setAttribute('aria-pressed', String(root.dataset.theme === 'dark'));
+  mode?.addEventListener('click', () => {
+    root.dataset.theme = root.dataset.theme === 'dark' ? 'light' : 'dark';
+    mode.setAttribute('aria-pressed', String(root.dataset.theme === 'dark'));
+    try { localStorage.setItem('console-mode', root.dataset.theme); } catch {}
+  });
+  document.querySelector('[data-show-password]')?.addEventListener('click', event => {
+    const button = event.currentTarget;
+    const input = document.getElementById('login-password');
+    const reveal = input.type === 'password';
+    input.type = reveal ? 'text' : 'password';
+    button.setAttribute('aria-pressed', String(reveal));
+    button.setAttribute('aria-label', reveal ? '隐藏密码' : '显示密码');
+  });
+
+  const drawer = document.querySelector('#console-nav');
+  if (!drawer) return;
+  const menu = document.querySelector('[aria-controls="console-nav"]');
+  const mask = document.querySelector('.nav-mask');
+  const bar = document.querySelector('.console-bar');
+  const main = document.querySelector('.admin-main');
+  const narrow = window.matchMedia('(max-width:960px)');
+  function setDrawer(open, restoreFocus = false) {
+    document.body.classList.toggle('nav-open', open);
+    menu.setAttribute('aria-expanded', String(open));
+    mask.hidden = !open;
+    main.inert = open;
+    bar.inert = open;
+    drawer.inert = narrow.matches && !open;
+    if (open) drawer.querySelector('[data-close-nav]').focus();
+    else if (restoreFocus) menu.focus();
+  }
+  setDrawer(false);
+  menu.addEventListener('click', () => setDrawer(true));
+  document.querySelectorAll('[data-close-nav]').forEach(button => {
+    button.addEventListener('click', () => setDrawer(false, true));
+  });
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && document.body.classList.contains('nav-open')) setDrawer(false, true);
+  });
+  narrow.addEventListener('change', () => setDrawer(false));
+
+  // Ensure that sortable tables and long log values never widen the page.
+  function labelAndWrap(container) {
+    for (const table of container.querySelectorAll('table.admin-table')) {
+      if (table.closest('.table-scroll')) continue;
+      const wrap = document.createElement('div');
+      wrap.className = 'table-scroll';
+      table.before(wrap);
+      wrap.append(table);
+      if (wrap.scrollWidth > wrap.clientWidth) {
+        wrap.tabIndex = 0;
+        wrap.setAttribute('role', 'region');
+        wrap.setAttribute('aria-label', '数据表，可横向滚动');
+      }
+    }
+    container.querySelectorAll('.form-group').forEach((group, index) => {
+      const label = group.querySelector('label');
+      const control = group.querySelector('input:not([type=hidden]),textarea,select');
+      if (!label || !control || label.htmlFor || label.contains(control)) return;
+      if (!control.id) control.id = 'console-field-' + index;
+      label.htmlFor = control.id;
+    });
+  }
+  labelAndWrap(main);
+  const editor = main.querySelector('[data-article-editor]');
+  if (editor) {
+    const text = editor.elements.content_md;
+    const length = editor.querySelector('[data-length]');
+    const polish = editor.querySelector('[data-polish]:not(:disabled)');
+    function updateLength() {
+      length.textContent = text.value.replace(/\s/g, '').length.toLocaleString('zh-CN') + ' 个非空字符';
+    }
+    updateLength();
+    editor.addEventListener('input', () => {
+      updateLength();
+      if (polish) {
+        polish.disabled = true;
+        editor.querySelector('[data-polish-hint]').textContent = '请先保存本次修改，再使用 AI 润色。';
+      }
+    });
+  }
+  let noticeTimer;
+  function notify(text, error = false) {
+    const notice = document.querySelector('.console-notice');
+    if (!notice) return;
+    clearTimeout(noticeTimer);
+    notice.textContent = text;
+    notice.classList.toggle('error', error);
+    notice.hidden = false;
+    noticeTimer = setTimeout(() => { notice.hidden = true; }, error ? 6500 : 3200);
+  }
+
+  function selectSeries(name) {
+    main.querySelectorAll('[data-series]').forEach(node => {
+      node.setAttribute('aria-pressed', String(node.dataset.series === name));
+    });
+    main.querySelectorAll('[data-plot]').forEach(node => { node.hidden = node.dataset.plot !== name; });
+  }
+
+  let loading = false;
+  async function updateConsole(form, silent = false) {
+    if (loading) return;
+    const dashboard = main.querySelector('.dashboard-page');
+    const submitter = form?.querySelector('[type=submit],button:not([type])');
+    const wasDisabled = submitter?.disabled;
+    const payload = form ? new URLSearchParams(new FormData(form)) : null;
+    loading = true;
+    if (submitter) { submitter.disabled = true; submitter.setAttribute('aria-busy', 'true'); }
+    try {
+      const response = await fetch(form?.action || '/admin', payload ? { method:'POST', body:payload } : {});
+      const url = new URL(response.url);
+      if (url.pathname === '/admin/login') throw new Error('登录已过期，请重新登录。');
+      if (!response.ok) throw new Error('请求未完成，请稍后重试。');
+      const failure = url.searchParams.get('error');
+      if (failure) throw new Error(failure);
+      if (dashboard && url.pathname === '/admin') {
+        const doc = new DOMParser().parseFromString(await response.text(), 'text/html');
+        const content = doc.querySelector('.dashboard-page');
+        if (!content) throw new Error('页面未更新，请刷新重试。');
+        if (silent && (document.hidden || main.contains(document.activeElement))) return;
+        const series = dashboard.querySelector('[data-series][aria-pressed=true]')?.dataset.series;
+        const open = [...dashboard.querySelectorAll('details[open]')].map(d => d.className);
+        content.querySelectorAll('details').forEach(d => { if (open.includes(d.className)) d.open = true; });
+        content.querySelectorAll(':scope > .alert-success').forEach(node => node.remove());
+        dashboard.replaceWith(content);
+        labelAndWrap(content);
+        if (series) selectSeries(series);
+        if (!silent) {
+          const button = form
+            ? [...content.querySelectorAll('form')].find(item => item.action === form.action)?.querySelector('button')
+            : content.querySelector('[data-dashboard-refresh]');
+          button?.focus({ preventScroll:true });
+        }
+      }
+      if (!silent) {
+        const message = url.searchParams.get('success');
+        notify(message && message !== '1' ? message : form ? '已保存设置' : '状态已刷新');
+      }
+    } catch (error) {
+      if (!silent) notify(error.message || '操作失败，请重试。', true);
+    } finally {
+      loading = false;
+      if (submitter) {
+        submitter.disabled = wasDisabled;
+        submitter.removeAttribute('aria-busy');
+      }
+    }
+  }
+  main.addEventListener('click', event => {
+    const toggle = event.target.closest('[data-series]');
+    if (toggle) selectSeries(toggle.dataset.series);
+    if (event.target.closest('[data-dashboard-refresh]')) updateConsole();
+  });
+  main.addEventListener('submit', event => {
+    const form = event.target.closest('form[data-dashboard-action],form.settings-section-form[action="/admin/settings"]');
+    if (!form || event.defaultPrevented) return;
+    event.preventDefault();
+    updateConsole(form);
+  });
+  if (main.querySelector('.dashboard-page')) {
+    setInterval(() => {
+      if (!document.hidden && !document.body.classList.contains('nav-open') && !main.contains(document.activeElement)) {
+        updateConsole(null, true);
+      }
+    }, 45000);
+  }
+})();

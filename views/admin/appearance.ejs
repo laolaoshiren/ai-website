@@ -1,0 +1,12 @@
+<script>
+(function () {
+  var theme = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  try {
+    var choice = localStorage.getItem('console-mode');
+    if (choice === 'dark' || choice === 'light') theme = choice;
+  } catch (e) {}
+  document.documentElement.dataset.theme = theme;
+})();
+</script>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/css/admin.css?v=11">

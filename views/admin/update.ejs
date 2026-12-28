@@ -36,15 +36,15 @@
   data-csrf-token="<%= csrfToken %>"
 >
   <div class="page-header-bar">
-    <h1>⬆️ 系统更新</h1>
+    <h1>系统更新</h1>
     <div class="header-actions">
       <button type="button" class="btn btn-outline" data-update-check>重新检测</button>
       <button type="button" class="btn btn-primary" data-update-run <%= initialStatus.canUpdate ? '' : 'disabled' %>>立即更新</button>
     </div>
   </div>
 
-  <% if (typeof success !== 'undefined' && success) { %><div class="alert alert-success">✅ <%= success %></div><% } %>
-  <% if (typeof error !== 'undefined' && error) { %><div class="alert alert-error">❌ <%= error %></div><% } %>
+  <% if (typeof success !== 'undefined' && success) { %><div class="alert alert-success"><%= success %></div><% } %>
+  <% if (typeof error !== 'undefined' && error) { %><div class="alert alert-error"><%= error %></div><% } %>
 
   <section class="admin-panel update-hero-panel">
     <div>

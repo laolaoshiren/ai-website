@@ -51,7 +51,7 @@
       <% } %>
     </p>
     <p class="text-muted" style="margin-bottom:0.75rem">说明：AI 提供商和模型只会出现在真实 LLM 调用日志中；搜索资讯 属于搜索/RSS采集步骤，不调用文字模型，所以显示 “-” 是正常的。</p>
-    <table class="admin-table">
+    <table class="admin-table logs-table">
       <thead>
         <tr>
           <th>时间</th>
@@ -73,7 +73,11 @@
               <td><%= log.ai_provider || '-' %></td>
               <td><code><%= log.ai_model || '-' %></code></td>
               <td><span class="status-badge status-<%= log.display_status_class || (log.status === 'success' ? 'published' : log.status === 'failed' ? 'archived' : 'planned') %>"><%= log.display_status || log.status %></span></td>
-              <td class="td-detail"><%= (log.detail || '').slice(0, 80) %></td>
+              <td class="td-detail">
+                <% if (String(log.detail || '').length > 80) { %>
+                  <details><summary><%= String(log.detail).slice(0, 60) %>…</summary><p><%= log.detail %></p></details>
+                <% } else { %><%= log.detail || '—' %><% } %>
+              </td>
             </tr>
           <% }); %>
         <% } else { %>

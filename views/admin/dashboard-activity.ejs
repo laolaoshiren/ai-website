@@ -1,0 +1,28 @@
+<section id="weekly-activity" class="admin-panel weekly-activity" aria-labelledby="activity-heading">
+  <div class="panel-title-row">
+    <h2 id="activity-heading">近 7 天动态</h2>
+    <div class="chart-switch" role="group" aria-label="切换统计指标">
+      <% for (const [key, label] of metrics) { %>
+        <button type="button" data-series="<%= key %>" aria-pressed="<%= key === 'views' %>"><%= label %></button>
+      <% } %>
+    </div>
+  </div>
+  <% for (const [key, label] of metrics) {
+    const max = Math.max(1, ...activity.map(day => day[key]));
+    const total = activity.reduce((sum, day) => sum + day[key], 0);
+  %>
+    <div data-plot="<%= key %>" <%= key === 'views' ? '' : 'hidden' %>>
+      <div class="chart-label"><strong><%= total.toLocaleString('zh-CN') %></strong> <%= label %><span>按北京时间汇总</span></div>
+      <div class="chart" aria-label="每天的<%= label %>" role="list">
+        <% for (const day of activity) { %>
+          <div class="chart-day" role="listitem" aria-label="<%= day.date %>，<%= label %> <%= day[key] %>">
+            <div class="chart-bar" style="--value:<%= (day[key] / max * 100).toFixed(2) %>%" title="<%= day.date %> · <%= day[key] %>">
+              <span><%= day[key] %></span>
+            </div>
+            <time datetime="<%= day.date %>"><%= day.date.slice(5).replace('-', '/') %></time>
+          </div>
+        <% } %>
+      </div>
+    </div>
+  <% } %>
+</section>

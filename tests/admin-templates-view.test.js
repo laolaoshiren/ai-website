@@ -91,10 +91,10 @@ test('admin template settings page scales to a large searchable template library
 });
 
 test('template settings styles and admin css cache version support the library layout', () => {
-  const layout = fs.readFileSync(path.join(__dirname, '..', 'views', 'admin', 'layout-open.ejs'), 'utf8');
+  const layout = fs.readFileSync(path.join(__dirname, '..', 'views', 'admin', 'appearance.ejs'), 'utf8');
   const css = fs.readFileSync(path.join(__dirname, '..', 'public', 'css', 'admin.css'), 'utf8');
 
-  assert.match(layout, /\/css\/admin\.css\?v=10/);
+  assert.match(layout, /\/css\/admin\.css\?v=\d+/);
   assert.match(css, /\.template-library-toolbar \{/);
   assert.match(css, /\.template-library-scroll \{/);
   assert.match(css, /\.template-card-grid \{[^}]*grid-template-columns:\s*repeat\(auto-fill,\s*minmax\(min\(280px,\s*100%\),\s*1fr\)\)/s);

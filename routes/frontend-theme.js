@@ -4,7 +4,7 @@ const FRONTEND_THEMES = [
   {
     id: DEFAULT_FRONTEND_THEME,
     name: '默认模板',
-    description: '当前线上使用的内置模板，稳定兼容全部现有页面。',
+    description: '暖白纸色、衬线标题与细版线，适合以文字和深度报道为主的内容站。',
     badge: '默认',
   },
   {
@@ -28,7 +28,7 @@ const FRONTEND_THEMES = [
   {
     id: 'lumen-flow',
     name: '流光科技媒体 GLM5.2',
-    description: '靛蓝青渐变、玻璃质感与柔和光晕的现代科技媒体模板，GLM5.2 出品。首屏全宽 Hero 舞台配合时间线信息流，强调科技感与流畅阅读。',
+    description: '蓝色标识与宽幅焦点图，最新文章和推荐阅读分栏呈现。文章页配有独立目录和参考来源。',
     badge: '科技',
   },
   {

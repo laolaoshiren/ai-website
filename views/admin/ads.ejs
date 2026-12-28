@@ -1,10 +1,10 @@
 <%- include('layout-open') %>
 <div class="admin-page">
   <div class="page-header-bar">
-    <h1>📢 广告管理</h1>
-    <div class="header-actions"><button class="btn btn-primary" onclick="document.getElementById('addAd').style.display='block'">➕ 添加广告</button></div>
+    <h1>广告管理</h1>
+    <div class="header-actions"><button class="btn btn-primary" onclick="document.getElementById('addAd').style.display='block'"><%- include('../partials/icon',{name:'plus'}) %>添加广告</button></div>
   </div>
-  <% if (typeof success !== 'undefined' && success) { %><div class="alert alert-success">✅ 操作成功</div><% } %>
+  <% if (typeof success !== 'undefined' && success) { %><div class="alert alert-success">操作成功</div><% } %>
   <% if (typeof error !== 'undefined' && error) { %><div class="alert alert-error"><%= error %></div><% } %>
 
   <div id="addAd" class="admin-panel" style="display:none">
@@ -19,7 +19,7 @@
         <div class="form-group"><label>广告代码/文字（支持 HTML）</label><textarea name="content" rows="3" placeholder="支持 HTML 广告代码或纯文字描述"></textarea></div>
         <div class="form-group"><label>排序</label><input type="number" name="sort_order" value="0" min="0"></div>
       </div>
-      <div class="form-actions"><button type="submit" class="btn btn-primary">💾 保存</button><button type="button" class="btn btn-outline" onclick="document.getElementById('addAd').style.display='none'">取消</button></div>
+      <div class="form-actions"><button type="submit" class="btn btn-primary">保存</button><button type="button" class="btn btn-outline" onclick="document.getElementById('addAd').style.display='none'">取消</button></div>
     </form>
   </div>
 
@@ -35,8 +35,8 @@
           <td><span class="status-badge <%= ad.enabled ? 'status-published' : 'status-archived' %>"><%= ad.enabled ? '启用' : '禁用' %></span></td>
           <td><%= ad.sort_order || 0 %></td>
           <td class="td-actions">
-            <form method="POST" action="/admin/ads/<%= ad.id %>/toggle" style="display:inline"><input type="hidden" name="csrf_token" value="<%= csrfToken %>"><button class="btn btn-sm btn-outline"><%= ad.enabled ? '⏸' : '▶️' %></button></form>
-            <form method="POST" action="/admin/ads/<%= ad.id %>/delete" style="display:inline"><input type="hidden" name="csrf_token" value="<%= csrfToken %>"><button class="btn btn-sm btn-outline" onclick="return confirm('确认删除？')">🗑️</button></form>
+            <form method="POST" action="/admin/ads/<%= ad.id %>/toggle" style="display:inline"><input type="hidden" name="csrf_token" value="<%= csrfToken %>"><button class="btn btn-sm btn-outline"><%= ad.enabled ? '停用' : '启用' %></button></form>
+            <form method="POST" action="/admin/ads/<%= ad.id %>/delete" style="display:inline"><input type="hidden" name="csrf_token" value="<%= csrfToken %>"><button class="btn btn-sm btn-outline" onclick="return confirm('确认删除？')">删除</button></form>
           </td>
         </tr>
         <% }); %>
@@ -44,7 +44,7 @@
     </table>
   </div>
   <% } else { %>
-  <div class="empty-state"><p>📭 暂无广告</p></div>
+  <div class="empty-state"><p>暂无广告</p></div>
   <% } %>
 </div>
 <%- include('layout-close') %>

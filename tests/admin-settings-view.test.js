@@ -261,5 +261,5 @@ test('admin settings form CSS avoids cramped one-row fields and native bright sc
   assert.match(css, /\.settings-textarea \{[^}]*min-height:\s*96px/s);
   assert.match(css, /\.settings-folder-tabs \{[^}]*display:\s*flex/s);
   assert.match(css, /\.settings-folder-tab\.is-active \{[^}]*margin-bottom:\s*-1px/s);
-  assert.match(css, /\.form-group textarea \{[^}]*scrollbar-color:\s*var\(--border\)\s*#10101a/s);
+  assert.match(css, /\.form-group textarea \{[^}]*scrollbar-color:\s*var\(--border\)\s*var\(--surface\)/s);
 });
