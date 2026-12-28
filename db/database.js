@@ -13,6 +13,7 @@
 const path = require('path');
 const { randomUUID } = require('node:crypto');
 const { createJsonStore } = require('./json-store');
+const { allocateArticleSlug, repairMissingArticleSlugs } = require('../utils/article-slug');
 
 const DB_PATH = path.join(__dirname, '..', 'data', 'db.json');
 let data = null;
@@ -237,9 +238,10 @@ function repairDatabase() {
   const repairedSchedules = ensureDefaultSchedules();
   const repairedProviders = repairProviderAutoDisables();
   const repairedCategories = repairExistingPageCategories();
+  const repairedSlugs = repairMissingArticleSlugs(data.pages);
   const recoveredWriting = recoverExpiredWritingPages('startup');
   const repairedContent = repairPublishedContentQuality('startup');
-  return migrated || repairedSettings + repairedSchedules + repairedProviders + repairedCategories + recoveredWriting + repairedContent > 0;
+  return migrated || repairedSettings + repairedSchedules + repairedProviders + repairedCategories + repairedSlugs + recoveredWriting + repairedContent > 0;
 }
 
 function getDb() { if (!data) throw new Error('数据库未初始化'); return data; }
@@ -763,8 +765,10 @@ function insertPage(page) {
     const id = nextId('pages');
     const nowStr = now();
     const categoryId = resolveRequiredCategoryId(page.category_id);
+    const slug = String(page.slug || '').trim() ||
+      allocateArticleSlug(page.title, id, new Set(getDb().pages.map(item => item.slug)));
     getDb().pages.push({
-      id, slug: page.slug, title: page.title, category_id: categoryId,
+      id, slug, title: page.title, category_id: categoryId,
       template: page.template || 'article', summary: page.summary || '',
       content_md: page.content_md || '', content_html: page.content_html || '',
       cover_image: page.cover_image || null,
@@ -793,6 +797,7 @@ function updatePage(id, updates) {
     const page = getDb().pages.find(p => p.id === id);
     if (page) {
       if (page.status === 'writing' && updates.status && updates.status !== 'writing') clearPageClaim(page);
+      if ('slug' in updates && !String(updates.slug || '').trim()) updates = { ...updates, slug: page.slug };
       Object.assign(page, updates);
       page.category_id = resolveRequiredCategoryId(page.category_id);
       page.updated_at = now();

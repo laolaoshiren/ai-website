@@ -193,3 +193,28 @@ test('service bootstrap imports site settings once and keeps the recovery visibl
   assert.equal(data.settings.ai_agent_enabled, '0');
   assert.equal(data.ai_providers.length, 1);
 });
+
+test('a missing historical URL is repaired once without changing existing addresses, status or dates', t => {
+  const { file, mirror } = sandbox(t);
+  const existing = JSON.parse(seed(file));
+  const date = '2026-07-15 14:17:05';
+  const title = '一篇没有网址的旧文章';
+  const legacy = { ...existing.pages[0], title, slug: '', id: 25, content_html: '<p>' + '2026 年发布记录，3 个独立样本。'.repeat(80) + '</p>', published_at: date, updated_at: date, status: 'published' };
+  existing.pages.push(legacy, { ...legacy, id: 26, slug: title, status: 'draft' }, { ...legacy, id: 27, slug: null, status: 'planned' });
+  existing._counters.pages = 27;
+  fs.writeFileSync(file, JSON.stringify(existing));
+  const first = run(file);
+  assert.equal(first.status, 0, first.stderr);
+  const after = JSON.parse(fs.readFileSync(file));
+  const page = after.pages.find(p => p.id === legacy.id);
+  assert.ok(page.slug);
+  assert.equal(after.pages.find(p => p.id === 26).slug, title);
+  assert.equal(after.pages[0].slug, 'kept');
+  assert.equal(page.status, 'published');
+  assert.equal(page.updated_at, date);
+  assert.equal(page.published_at, date);
+  assert.equal(new Set(after.pages.map(p => p.slug)).size, after.pages.length);
+  assert.equal(run(file).status, 0);
+  assert.deepEqual(JSON.parse(fs.readFileSync(file)), after);
+  assert.deepEqual(fs.readFileSync(file), fs.readFileSync(mirror));
+});

@@ -70,3 +70,13 @@ test('admin publishing via save and status both reject weak drafts without losin
     server.closeAllConnections();
   }
 });
+
+test('new articles cannot retain a blank address or lose a stable URL during a partial edit', () => {
+  const id = db.insertPage({ title: '未来的算力网络如何建设', slug: ' ', status: 'planned' });
+  const saved = db.getPageById(id);
+  assert.equal(saved.slug, '未来的算力网络如何建设');
+  const second = db.insertPage({ title: saved.title, status: 'planned' });
+  assert.notEqual(db.getPageById(second).slug, saved.slug);
+  db.updatePage(id, { title: '变更标题后保留旧的网址', slug: '' });
+  assert.equal(db.getPageById(id).slug, saved.slug);
+});

@@ -3,7 +3,7 @@
  */
 const { callAIForJSON } = require('./client');
 const { getAnalyzerPrompt } = require('./prompts');
-const { getAnalyticsSummary, getCategories, getPublishedPages, insertPage, updatePage } = require('../db/database');
+const { getAnalyticsSummary, getCategories, getPublishedPages, getPageBySlug, getCategoryBySlug, insertPage } = require('../db/database');
 const { slugify } = require('./utils');
 const { assertAIAgentEnabled, getAIAgentRuntimeEpoch } = require('./agent-control');
 
@@ -26,13 +26,14 @@ async function analyzeAndAdapt() {
   // 执行内容空白填补
   if (data.content_gaps && Array.isArray(data.content_gaps)) {
     for (const gap of data.content_gaps) {
+      if (typeof gap?.topic !== 'string' || !gap.topic.trim()) continue;
       const slug = slugify(gap.topic);
-      const existing = require('../db/database').getPageBySlug(slug);
+      const existing = getPageBySlug(slug);
       if (existing) continue;
 
       let categoryId = null;
       if (gap.category_slug) {
-        const cat = require('../db/database').getCategoryBySlug(gap.category_slug);
+        const cat = getCategoryBySlug(gap.category_slug);
         if (cat) categoryId = cat.id;
       }
 
