@@ -155,6 +155,13 @@ document.addEventListener('submit', async event => {
       if (!response.ok) throw new Error('请求未完成，请稍后重试。');
       const failure = url.searchParams.get('error');
       if (failure) throw new Error(failure);
+      if (form?.elements.baidu_push_endpoint) {
+        const endpoint = form.elements.baidu_push_endpoint;
+        if (form.elements.clear_baidu_endpoint.checked) endpoint.placeholder = '粘贴百度站长平台提供的完整接口 URL';
+        else if (endpoint.value.trim()) endpoint.placeholder = '已配置，留空保持不变';
+        endpoint.value = '';
+        form.elements.clear_baidu_endpoint.checked = false;
+      }
       if (dashboard && url.pathname === '/admin') {
         const doc = new DOMParser().parseFromString(await response.text(), 'text/html');
         const content = doc.querySelector('.dashboard-page');
