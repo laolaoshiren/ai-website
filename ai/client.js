@@ -1,7 +1,7 @@
 /**
  * AI 通用客户端 v3 - 多提供商、负载均衡、故障自动恢复
  */
-const { getActiveAIProvider, incrementProviderUsage, getAIProviders, updateAIProvider, getSetting, updateAgentLogMeta } = require('../db/database');
+const { getConfiguredAIProviders, incrementProviderUsage, getAIProviders, updateAIProvider, getSetting, updateAgentLogMeta } = require('../db/database');
 const { executeTool, getToolDefinitions } = require('./tools');
 const { shouldUseMoA, runMoA } = require('./moa');
 const { selectReviewerModel, normalizeManualRankings } = require('./model-intelligence');
@@ -838,7 +838,7 @@ function startRecovery() {
     outageState.lastCheck = new Date().toISOString();
     try {
       await runAIAgentOperation(async () => {
-        const providers = rankAIProviders(getAIProviders().filter(p => p.enabled));
+        const providers = rankAIProviders(getConfiguredAIProviders());
         if (providers.length === 0) return;
 
         // 用最轻量的请求探测 provider 是否恢复
@@ -921,7 +921,7 @@ function setRecoveryCallback(fn) {
 async function callAI(messages, options = {}) {
   const operationEpoch = getAIAgentRuntimeEpoch();
   assertAIAgentEnabled({ epoch: operationEpoch });
-  let providers = rankAIProviders(getAIProviders().filter(p => p.enabled));
+  let providers = rankAIProviders(getConfiguredAIProviders());
   if (options.requireVision) {
     await ensureVisionProviderCapabilities(providers, options);
     assertAIAgentEnabled({ epoch: operationEpoch });
@@ -941,7 +941,7 @@ async function callAI(messages, options = {}) {
     const config = require('../config').getConfig();
     if (!reviewRoute.routing && !options.requireVision && shouldUseMoA(options, config)) {
       const moaResult = await runMoA(messages, options, {
-        getProviders: () => getAIProviders().filter(p => p.enabled),
+        getProviders: getConfiguredAIProviders,
         rankProviders: rankAIProviders,
         callProvider,
         onSuccess: (provider, result) => {

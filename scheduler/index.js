@@ -125,7 +125,7 @@ async function executeTaskInOperation(taskType, operationEpoch) {
   assertAIAgentEnabled({ epoch: operationEpoch });
   const task = taskInfo(taskType);
   if (!task) throw new Error(`未知任务类型: ${taskType}`);
-  if (!task.providerOptional && !getAIProviders().some(p => p.enabled)) throw new Error('没有可用的 AI 提供商');
+  if (!task.providerOptional && !isAIConfigured()) throw new Error('没有可用的 AI 提供商');
   const recovered = recoverExpiredWritingPages(`before-${taskType}`);
   if (recovered > 0) {
     logAgent('site_manager', '任务自愈', 'success', `恢复 ${recovered} 篇过期写作锁文章`);
@@ -610,6 +610,8 @@ function syncAutomationRuntime() {
     }
     if (!isAIConfigured()) {
       stopScheduler();
+      // 已发布文章的推送重试不使用文字模型，两个自动化开关仍须开启。
+      require('../utils/search-engine-submit').resumeIndexQueue();
       return getAutomationRuntimeStatus();
     }
 

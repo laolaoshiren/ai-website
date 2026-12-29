@@ -215,3 +215,54 @@ test('the real cron registry does not accumulate inactive handles during repeate
     registry.clear();
   }
 });
+
+test('removing the last provider suspends automation, and adding or enabling one resumes without a restart', async () => {
+  const runtime = scheduler.getAutomationRuntimeStatus;
+  assert.equal(runtime().active, true);
+  await post('/providers/1/toggle');
+  assert.equal(runtime().reason, 'provider-unavailable');
+  assert.equal(registered().length, 0);
+  assert.equal(runtime().active, false);
+  assert.equal(runtime().startupPending, false);
+  await post('/providers/1/toggle');
+  assert.equal(runtime().active, true);
+  assert.equal(registered().length, initial.schedule.length);
+  await post('/providers/1/delete');
+  assert.equal(runtime().active, false);
+  const provider = { name: 'Temporary', base_url: 'https://example.invalid', api_key: 'sample', model: 'fixture' };
+  await post('/providers/add', provider);
+  assert.equal(registered().length, initial.schedule.length);
+  assert.equal(runtime().reason, 'running');
+  const first = db.getAIProviders()[0];
+  db.updateAIProvider(first.id, { model: '' });
+  scheduler.syncAutomationRuntime();
+  assert.equal(runtime().active, false);
+  await post('/providers/' + first.id + '/edit', { ...provider, api_key: '' });
+  assert.equal(runtime().active, true);
+  db.setSetting('ai_loop_enabled', '0');
+  scheduler.syncAutomationRuntime();
+  await post('/providers/' + first.id + '/toggle');
+  await post('/providers/' + first.id + '/toggle');
+  assert.equal(runtime().active, false);
+  await new Promise(resolve => setTimeout(resolve, 10));
+});
+
+test('a low-usage incomplete provider cannot block another configured provider', () => {
+  db.updateAIProvider(1, { request_count: 70 });
+  db.addAIProvider({ name: 'Empty', model: '', api_key: ' ', base_url: '' });
+  const runtime = scheduler.syncAutomationRuntime();
+  assert.equal(runtime.active, true);
+  assert.equal(db.getActiveAIProvider().id, 1);
+});
+
+test('pending submissions resume even when text generation is waiting for a provider', t => {
+  db.updateAIProvider(1, { enabled: false });
+  const queue = require('../utils/search-engine-submit');
+  const resume = t.mock.method(queue, 'resumeIndexQueue', () => {});
+  scheduler.syncAutomationRuntime();
+  assert.equal(registered().length, 0);
+  assert.equal(resume.mock.callCount(), 1);
+  db.setSetting('ai_loop_enabled', '0');
+  scheduler.syncAutomationRuntime();
+  assert.equal(resume.mock.callCount(), 1);
+});

@@ -778,6 +778,7 @@ router.post('/providers/add', requireCsrf, async (req, res) => {
   const provider = db.getAIProviders().find(p => p.id === id);
   if (provider) queueVisionCapabilityRefresh([provider], { forceVisionCheck: true });
   refreshConfig();
+  syncAIAutomationRuntime();
   res.redirect('/admin/providers?success=' + encodeURIComponent(`提供商 "${name}" 已添加`));
 });
 
@@ -805,6 +806,7 @@ router.post('/providers/:id/edit', requireCsrf, (req, res) => {
   const provider = db.getAIProviders().find(p => p.id === id);
   if (provider) queueVisionCapabilityRefresh([provider], { forceVisionCheck: true });
   refreshConfig();
+  syncAIAutomationRuntime();
   res.redirect('/admin/providers?success=' + encodeURIComponent(`提供商 "${name}" 已更新`));
 });
 
@@ -815,12 +817,14 @@ router.post('/providers/:id/toggle', requireCsrf, (req, res) => {
     const enabled = !provider.enabled;
     db.updateAIProvider(id, { enabled, disabled_reason: provider.enabled ? 'manual' : null });
     if (enabled) queueVisionCapabilityRefresh([{ ...provider, enabled: true }]);
+    syncAIAutomationRuntime();
   }
   res.redirect('/admin/providers');
 });
 
 router.post('/providers/:id/delete', requireCsrf, (req, res) => {
   db.deleteAIProvider(parseInt(req.params.id));
+  syncAIAutomationRuntime();
   res.redirect('/admin/providers?success=1');
 });
 
@@ -1151,7 +1155,7 @@ router.post('/trigger/:taskType', requireCsrf, async (req, res) => {
     if (rejectDisabledAIAgentRedirect(res)) return;
     const task = require('../scheduler/task-catalog').taskInfo(taskType);
     if (!task) return res.redirect('/admin?error=' + encodeURIComponent('未知任务类型'));
-    if (!task.providerOptional && !db.getAIProviders().some(p => p.enabled)) {
+    if (!task.providerOptional && !db.getActiveAIProvider()) {
       return res.redirect('/admin?error=' + encodeURIComponent('请先添加 AI 提供商'));
     }
     const { executeTask } = require('../scheduler');
@@ -1165,7 +1169,7 @@ router.post('/trigger/:taskType', requireCsrf, async (req, res) => {
 // ============ 冷启动 / 清除 ============
 router.post('/cold-start', requireCsrf, async (req, res) => {
   if (rejectDisabledAIAgentRedirect(res)) return;
-  if (db.getAIProviders().filter(p => p.enabled).length === 0) return res.redirect('/admin?error=' + encodeURIComponent('请先添加 AI 提供商'));
+  if (!db.getActiveAIProvider()) return res.redirect('/admin?error=' + encodeURIComponent('请先添加 AI 提供商'));
   try {
     const { coldStart } = require('../scheduler');
     coldStart().catch(err => { if (!isMasterSwitchCancellation(err)) console.error('冷启动失败:', err); });
