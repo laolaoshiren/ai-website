@@ -76,7 +76,7 @@ function getFrontendThemeView(themeOrId, pageName) {
   return `themes/${resolved.id}/${pageName}`;
 }
 
-function renderFrontendPage(res, pageName, data = {}) {
+function prepareFrontendPage(res, pageName, data = {}) {
   const { getConfig } = require('../config');
   const { buildSeoMeta, absoluteUrl } = require('../utils/seo');
   const config = getConfig();
@@ -116,6 +116,11 @@ function renderFrontendPage(res, pageName, data = {}) {
     }),
   };
 
+  return { view, fallbackView, payload, theme };
+}
+
+function renderFrontendPage(res, pageName, data = {}) {
+  const { view, fallbackView, payload, theme } = prepareFrontendPage(res, pageName, data);
   if (view === fallbackView) return res.render(fallbackView, payload);
 
   return res.render(view, payload, (err, html) => {
@@ -133,5 +138,6 @@ module.exports = {
   isValidFrontendTheme,
   attachFrontendThemePreview,
   getFrontendThemeView,
+  prepareFrontendPage,
   renderFrontendPage,
 };

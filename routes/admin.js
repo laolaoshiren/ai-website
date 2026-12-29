@@ -546,16 +546,21 @@ router.get('/templates', (req, res) => {
   });
 });
 
-router.post('/templates/select', requireCsrf, (req, res) => {
+router.post('/templates/select', requireCsrf, async (req, res) => {
   try {
     const themeId = normalizeSettingValue(req.body.frontend_theme);
     if (!isValidFrontendTheme(themeId)) {
       return res.redirect('/admin/templates?error=' + encodeURIComponent('模板不存在或不可用'));
     }
+    const { auditTheme, describeAudit } = require('./theme-audit');
+    const report = await auditTheme(themeId);
+    if (report.issues.length) {
+      return res.redirect('/admin/templates?error=' + encodeURIComponent('未切换，已保留原模板。' + describeAudit(report)));
+    }
     db.setSetting('frontend_theme', themeId);
     refreshConfig();
     const theme = resolveFrontendTheme(themeId);
-    res.redirect('/admin/templates?success=' + encodeURIComponent(`前台模板已切换为：${theme.name}`));
+    res.redirect('/admin/templates?success=' + encodeURIComponent(`已通过 ${report.passed} 项页面检查，当前模板为${theme.name}`));
   } catch (err) {
     res.redirect('/admin/templates?error=' + encodeURIComponent(err.message));
   }

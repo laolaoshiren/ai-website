@@ -10,7 +10,7 @@
   <div class="page-header-bar template-page-header">
     <div>
       <h1>模板设置</h1>
-      <p class="text-muted">从模板库里搜索、预览并切换前台模板。模板只影响前台视觉，不改变文章、栏目和 Agent 数据。</p>
+      <p class="text-muted">切换前会在本机检查 7 类页面、搜索标记和静态资源。检查失败时保留当前模板。</p>
     </div>
     <a href="/" class="btn btn-outline" target="_blank" rel="noopener">查看前台</a>
   </div>
@@ -20,7 +20,7 @@
 
   <section class="admin-panel template-active-summary">
     <div>
-      <p class="template-admin-kicker">Current Template</p>
+      <p class="template-admin-kicker">当前启用</p>
       <h2><%= activeTheme.name %></h2>
       <p class="text-muted"><%= activeTheme.description %></p>
     </div>
@@ -36,7 +36,7 @@
     <section class="admin-panel template-library-panel" data-template-library data-total="<%= totalThemes %>">
       <div class="template-library-heading">
         <div>
-          <p class="template-admin-kicker">Template Library</p>
+          <p class="template-admin-kicker">全部模板</p>
           <h2>模板库</h2>
           <p class="text-muted"><span data-template-count><%= totalThemes %></span> / <%= totalThemes %> 套模板可用</p>
         </div>
