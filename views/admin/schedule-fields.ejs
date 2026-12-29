@@ -1,0 +1,9 @@
+<div class="form-group">
+  <label for="cron-<%= fieldId %>">Cron 表达式</label>
+  <input id="cron-<%= fieldId %>" name="cron_expr" value="<%= task?.cron_expr || '' %>" required placeholder="0 8 * * *" aria-describedby="hint-<%= fieldId %>">
+  <small id="hint-<%= fieldId %>">分 时 日 月 周，例如 0 8 * * * 表示每天 08:00。</small>
+</div>
+<div class="form-group">
+  <label for="desc-<%= fieldId %>">任务说明</label>
+  <input id="desc-<%= fieldId %>" name="description" value="<%= task?.description || '' %>" placeholder="用于区分同类任务">
+</div>

@@ -2,6 +2,8 @@
  * 定时任务调度器 v2 - 多 Agent 协同
  */
 const cron = require('node-cron');
+const { taskInfo } = require('./task-catalog');
+const { createCronRegistry } = require('./cron-registry');
 const { getSchedules, updateScheduleLastRun, getPlannedPages, getPageById, claimPlannedPages, renewPageClaim, releasePageClaim, retryTimeAfterAttempts, recoverExpiredWritingPages, getStats, logAgent, updateAgentStatus, getAIProviders, setSetting } = require('../db/database');
 const { isAIConfigured, getSetting } = require('../config');
 const { logArticleOutcome } = require('./article-outcome');
@@ -15,8 +17,15 @@ const {
   getAIAgentRuntimeEpoch,
 } = require('../ai/agent-control');
 
-const cronJobs = [];
 const SCHEDULER_TIMEZONE = 'Asia/Shanghai';
+const cronJobs = createCronRegistry({
+  cron,
+  timezone: SCHEDULER_TIMEZONE,
+  onError(id, error) {
+    console.error(`定时任务 #${id} 注册或释放失败:`, error.message);
+    logAgent('technician', '管理定时任务', 'failed', `任务 #${id} 注册或释放失败`);
+  },
+});
 let schedulerActive = false;
 let startupContentTimer = null;
 let recoveryCallbackRegistered = false;
@@ -103,20 +112,6 @@ async function runScheduledWriting(workerId, epoch, heartbeat) {
   return pages.length ? results : { skipped: true };
 }
 
-const AGENT_ROLES = {
-  heartbeat: 'site_manager',
-  news_collector: 'news_collector',
-  plan_structure: 'planner',
-  generate_content: 'writer',
-  seo_update: 'seo_expert',
-  analyze: 'analyzer',
-  template_review: 'technician',
-  seo_expert_audit: 'seo_expert',
-  user_test: 'user_tester',
-  vision_model_scan: 'technician',
-  model_rank_update: 'model_ranker',
-};
-
 async function executeTask(taskType) {
   assertAIAgentEnabled();
   const operationEpoch = getAIAgentRuntimeEpoch();
@@ -128,15 +123,15 @@ async function executeTask(taskType) {
 
 async function executeTaskInOperation(taskType, operationEpoch) {
   assertAIAgentEnabled({ epoch: operationEpoch });
-  const providerOptionalTasks = new Set(['model_rank_update', 'seo_update', 'news_collector']);
-  const providers = getAIProviders().filter(p => p.enabled);
-  if (!providerOptionalTasks.has(taskType) && providers.length === 0) throw new Error('没有可用的 AI 提供商');
+  const task = taskInfo(taskType);
+  if (!task) throw new Error(`未知任务类型: ${taskType}`);
+  if (!task.providerOptional && !getAIProviders().some(p => p.enabled)) throw new Error('没有可用的 AI 提供商');
   const recovered = recoverExpiredWritingPages(`before-${taskType}`);
   if (recovered > 0) {
     logAgent('site_manager', '任务自愈', 'success', `恢复 ${recovered} 篇过期写作锁文章`);
   }
 
-  const agentRole = AGENT_ROLES[taskType] || 'technician';
+  const agentRole = task.role;
   const workerId = `${agentRole}-${taskType}-${Date.now()}`;
   const logId = logAgent(agentRole, taskType, 'running', `开始执行: ${taskType}`);
   updateAgentStatus(agentRole, 'working', taskType);
@@ -246,55 +241,41 @@ function isAutomationRunnable() {
   }
 }
 
+function syncCronJobs() {
+  const epoch = getAIAgentRuntimeEpoch();
+  cronJobs.sync(getSchedules(), async (id, taskType, current) => {
+    if (!isAutomationRunnable()) {
+      stopScheduler();
+      return;
+    }
+    try {
+      await runAIAgentOperation(async () => {
+        assertAIAgentEnabled({ epoch });
+        await executeTask(taskType);
+        assertAIAgentEnabled({ epoch });
+        if (current()) updateScheduleLastRun(id);
+      }, { epoch });
+    } catch (err) {
+      if (!isAIAgentDisabledError(err)) console.error(`定时任务 ${taskType} 失败:`, err.message);
+    }
+  });
+}
+
 function startScheduler() {
   if (!isAutomationRunnable()) {
-    if (schedulerActive || cronJobs.length > 0 || rageModeActive || startupContentTimer) stopScheduler();
+    if (schedulerActive || cronJobs.size > 0 || rageModeActive || startupContentTimer) stopScheduler();
     return false;
   }
-  if (schedulerActive || cronJobs.length > 0 || rageModeActive || startupContentTimer) {
+  if (schedulerActive || cronJobs.size > 0 || rageModeActive || startupContentTimer) {
     console.log('调度器已运行，重启中...');
     stopScheduler();
   }
 
   const schedulerEpoch = getAIAgentRuntimeEpoch();
   assertAIAgentEnabled({ epoch: schedulerEpoch });
-  const schedules = getSchedules();
   schedulerActive = true;
-  console.log(`\n⏰ 启动调度器 (${schedules.filter(s => s.enabled).length} 个任务)\n`);
-
-  for (const schedule of schedules) {
-    if (!schedule.enabled) continue;
-    if (!cron.validate(schedule.cron_expr)) {
-      console.error(`  ❌ 无效的 cron: ${schedule.task_type} → ${schedule.cron_expr}`);
-      continue;
-    }
-
-    const job = cron.schedule(schedule.cron_expr, async () => {
-      if (!isAutomationRunnable()) {
-        stopScheduler();
-        return;
-      }
-
-      try {
-        await runAIAgentOperation(async () => {
-          if (!isAutomationRunnable()) return;
-          assertAIAgentEnabled({ epoch: schedulerEpoch });
-          console.log(`\n⏰ [${new Date().toLocaleString('zh-CN', {timeZone:'Asia/Shanghai'})}] 定时触发: ${schedule.task_type}`);
-          await executeTask(schedule.task_type);
-          assertAIAgentEnabled({ epoch: schedulerEpoch });
-          updateScheduleLastRun(schedule.id);
-        }, { epoch: schedulerEpoch });
-      } catch (err) {
-        if (!isAIAgentDisabledError(err)) {
-          console.error(`定时任务 ${schedule.task_type} 失败:`, err.message);
-        }
-      }
-    }, {
-      timezone: SCHEDULER_TIMEZONE,
-    });
-    cronJobs.push(job);
-    console.log(`  ✅ ${schedule.task_type}: ${schedule.cron_expr} (${schedule.description})`);
-  }
+  syncCronJobs();
+  console.log(`⏰ 启动调度器（已注册 ${cronJobs.size} 项任务）`);
 
   // 注册故障恢复回调：API 恢复后自动补充内容
   try {
@@ -435,14 +416,13 @@ let rageCycleRunning = false;
 function stopScheduler() {
   require('../utils/search-engine-submit').stopIndexQueue();
   const wasActive = schedulerActive
-    || cronJobs.length > 0
+    || cronJobs.size > 0
     || rageModeActive
     || !!rageModeTimer
     || !!startupContentTimer
     || recoveryCallbackRegistered;
 
-  for (const job of cronJobs) job.stop();
-  cronJobs.length = 0;
+  cronJobs.clear();
   schedulerActive = false;
 
   if (startupContentTimer) {
@@ -474,7 +454,7 @@ function stopScheduler() {
  */
 function startRageMode(level = 3) {
   if (!isAutomationRunnable()) {
-    if (schedulerActive || cronJobs.length > 0 || rageModeActive || startupContentTimer) stopScheduler();
+    if (schedulerActive || cronJobs.size > 0 || rageModeActive || startupContentTimer) stopScheduler();
     return false;
   }
   const concurrency = Math.max(1, Math.min(10, Number.parseInt(level, 10) || 3));
@@ -482,7 +462,7 @@ function startRageMode(level = 3) {
     console.log('狂暴模式已在运行');
     return true;
   }
-  if (schedulerActive || cronJobs.length > 0 || rageModeActive || startupContentTimer) {
+  if (schedulerActive || cronJobs.size > 0 || rageModeActive || startupContentTimer) {
     stopScheduler();
   }
 
@@ -615,7 +595,7 @@ function getAutomationRuntimeStatus() {
     automationEnabled: agentEnabled && loopEnabled,
     providerConfigured,
     schedulerActive,
-    cronJobs: cronJobs.length,
+    cronJobs: cronJobs.size,
     rageActive: rageModeActive,
     startupPending: !!startupContentTimer,
     recoveryRegistered: recoveryCallbackRegistered,
@@ -643,6 +623,8 @@ function syncAutomationRuntime() {
     } else if (!schedulerActive || rageModeActive) {
       stopScheduler();
       startScheduler();
+    } else {
+      syncCronJobs();
     }
     require('../utils/search-engine-submit').resumeIndexQueue();
     return getAutomationRuntimeStatus();
@@ -666,4 +648,5 @@ module.exports = {
   getRageModeStatus,
   syncAutomationRuntime,
   getAutomationRuntimeStatus,
+  getScheduleRuntime: cronJobs.status,
 };

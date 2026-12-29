@@ -139,10 +139,41 @@ document.addEventListener('submit', async event => {
     main.querySelectorAll('[data-plot]').forEach(node => { node.hidden = node.dataset.plot !== name; });
   }
 
+  function showSchedule(form, open) {
+    const toggle = main.querySelector('[aria-controls="' + form.id + '"]');
+    form.hidden = !open;
+    toggle.setAttribute('aria-expanded', String(open));
+    if (open) form.querySelector('select,input:not([type=hidden])').focus();
+    else {
+      form.reset();
+      toggle.focus({ preventScroll: true });
+    }
+  }
+
+  function applySchedules(page, doc, submitted) {
+    const content = doc.querySelector('.schedules-page');
+    if (!content) throw new Error('任务列表未更新，请刷新重试。');
+    // 只收起已提交的编辑器，保留其他正在输入的表单。
+    for (const editor of page.querySelectorAll('.schedule-editor:not([hidden])')) {
+      if (editor === submitted) continue;
+      const replacement = doc.getElementById(editor.id);
+      if (!replacement) continue;
+      replacement.replaceWith(editor);
+      content.querySelector('[aria-controls="' + editor.id + '"]').setAttribute('aria-expanded', 'true');
+    }
+    content.querySelectorAll(':scope > .alert-success').forEach(node => node.remove());
+    page.replaceWith(content);
+    const focus = submitted.id
+      ? content.querySelector('[aria-controls="' + submitted.id + '"]')
+      : [...content.querySelectorAll('form')].find(item => item.action === submitted.action)?.querySelector('button');
+    (focus || content.querySelector('[data-schedule-editor]'))?.focus({ preventScroll: true });
+  }
+
   let loading = false;
   async function updateConsole(form, silent = false) {
     if (loading) return;
     const dashboard = main.querySelector('.dashboard-page');
+    const schedules = main.querySelector('.schedules-page');
     const submitter = form?.querySelector('[type=submit],button:not([type])');
     const wasDisabled = submitter?.disabled;
     const payload = form ? new URLSearchParams(new FormData(form)) : null;
@@ -155,6 +186,10 @@ document.addEventListener('submit', async event => {
       if (!response.ok) throw new Error('请求未完成，请稍后重试。');
       const failure = url.searchParams.get('error');
       if (failure) throw new Error(failure);
+      if (schedules && form && url.pathname === '/admin/schedules') {
+        const doc = new DOMParser().parseFromString(await response.text(), 'text/html');
+        applySchedules(schedules, doc, form);
+      }
       if (form?.elements.baidu_push_endpoint) {
         const endpoint = form.elements.baidu_push_endpoint;
         if (form.elements.clear_baidu_endpoint.checked) endpoint.placeholder = '粘贴百度站长平台提供的完整接口 URL';
@@ -196,12 +231,18 @@ document.addEventListener('submit', async event => {
     }
   }
   main.addEventListener('click', event => {
+    const editor = event.target.closest('[data-schedule-editor]');
+    if (editor) {
+      const form = document.getElementById(editor.getAttribute('aria-controls'));
+      showSchedule(form, form.hidden);
+    }
+    if (event.target.closest('[data-cancel-schedule]')) showSchedule(event.target.closest('form'), false);
     const toggle = event.target.closest('[data-series]');
     if (toggle) selectSeries(toggle.dataset.series);
     if (event.target.closest('[data-dashboard-refresh]')) updateConsole();
   });
   main.addEventListener('submit', event => {
-    const form = event.target.closest('form[data-dashboard-action],form.settings-section-form[action="/admin/settings"]');
+    const form = event.target.closest('form[data-dashboard-action],form.settings-section-form[action="/admin/settings"],.schedules-page form');
     if (!form || event.defaultPrevented) return;
     event.preventDefault();
     updateConsole(form);
