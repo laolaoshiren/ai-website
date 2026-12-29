@@ -460,8 +460,14 @@ function setAdminPassword(password) {
 
 // ============ AI 提供商 ============
 function getAIProviders() { return getDb().ai_providers; }
+function getConfiguredAIProviders() {
+  // 旧库或导入的数据可能标为启用但缺字段，不能因此掩盖其他可用配置。
+  return getAIProviders().filter(provider => provider.enabled &&
+    [provider.base_url, provider.api_key, provider.model].every(value =>
+      typeof value === 'string' && /[^,\s]/.test(value)));
+}
 function getActiveAIProvider() {
-  const providers = getDb().ai_providers.filter(p => p.enabled);
+  const providers = getConfiguredAIProviders();
   if (providers.length === 0) return null;
   // 轮询负载均衡：选择最少使用的
   providers.sort((a, b) => (a.request_count || 0) - (b.request_count || 0));
@@ -993,7 +999,7 @@ function deleteFriendLink(id) {
 module.exports = {
   initDb, getDb, saveDb, getPersistenceStatus, ensureDefaultSchedules, ensureDefaultSettings, repairProviderAutoDisables,
   getAdmin, initializeAdminPassword, setAdminPassword,
-  getAIProviders, getActiveAIProvider, addAIProvider, updateAIProvider, deleteAIProvider, incrementProviderUsage,
+  getAIProviders, getConfiguredAIProviders, getActiveAIProvider, addAIProvider, updateAIProvider, deleteAIProvider, incrementProviderUsage,
   getImageProviders, addImageProvider, updateImageProvider, deleteImageProvider, incrementImageProviderUsage,
   getSetting, setSetting, getAllSettings,
   logAgent, updateAgentLogMeta, updateAgentStatus, getAgentLogs, getAgentStatuses,
