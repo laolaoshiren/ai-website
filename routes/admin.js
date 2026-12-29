@@ -1121,28 +1121,7 @@ router.post('/articles/:id/polish', requireCsrf, async (req, res) => {
 });
 
 // ============ 定时任务管理 ============
-router.get('/schedules', (req, res) => {
-  const schedules = db.getSchedules();
-  res.render('admin/schedules', { title: '定时任务', schedules, csrfToken: req.session?.csrf || '', success: req.query.success, error: req.query.error });
-});
-
-router.post('/schedules/:id/toggle', requireCsrf, (req, res) => {
-  const schedule = db.getSchedules().find(s => s.id === parseInt(req.params.id));
-  if (schedule) db.updateSchedule(schedule.id, { enabled: schedule.enabled ? 0 : 1 });
-  res.redirect('/admin/schedules');
-});
-
-router.post('/schedules/add', requireCsrf, (req, res) => {
-  const { task_type, cron_expr, description } = req.body;
-  if (!task_type || !cron_expr) return res.redirect('/admin/schedules?error=' + encodeURIComponent('请填写完整'));
-  db.addSchedule(task_type, cron_expr, description || task_type);
-  res.redirect('/admin/schedules?success=1');
-});
-
-router.post('/schedules/:id/delete', requireCsrf, (req, res) => {
-  db.deleteSchedule(parseInt(req.params.id));
-  res.redirect('/admin/schedules?success=1');
-});
+require('./admin-schedules').registerSchedules(router, { db, requireCsrf, syncRuntime: syncAIAutomationRuntime });
 
 // ============ Agent 日志 ============
 router.get('/logs', (req, res) => {
@@ -1170,7 +1149,9 @@ router.post('/trigger/:taskType', requireCsrf, async (req, res) => {
   const { taskType } = req.params;
   try {
     if (rejectDisabledAIAgentRedirect(res)) return;
-    if (!['news_collector', 'seo_update', 'model_rank_update'].includes(taskType) && !db.getAIProviders().some(p => p.enabled)) {
+    const task = require('../scheduler/task-catalog').taskInfo(taskType);
+    if (!task) return res.redirect('/admin?error=' + encodeURIComponent('未知任务类型'));
+    if (!task.providerOptional && !db.getAIProviders().some(p => p.enabled)) {
       return res.redirect('/admin?error=' + encodeURIComponent('请先添加 AI 提供商'));
     }
     const { executeTask } = require('../scheduler');

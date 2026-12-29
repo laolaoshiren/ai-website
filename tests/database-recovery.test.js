@@ -168,6 +168,21 @@ test('exit flushes the latest pending settings without waiting for the batch tim
   assert.deepEqual(fs.readFileSync(file), fs.readFileSync(mirror));
 });
 
+test('explicitly removed built-in tasks stay removed across restarts while legacy missing tasks are restored', t => {
+  const { file } = sandbox(t);
+  seed(file);
+  const remove = run(file, `
+    db.deleteSchedule(db.getScheduleByType('heartbeat').id);
+    db.getDb().schedule = db.getSchedules().filter(task => task.task_type !== 'model_rank_update');
+    db.saveDb();
+  `);
+  assert.equal(remove.status, 0, remove.stderr);
+  assert.equal(run(file).status, 0);
+  const { schedule } = JSON.parse(fs.readFileSync(file));
+  assert.equal(schedule.some(task => task.task_type === 'heartbeat'), false);
+  assert.equal(schedule.filter(task => task.task_type === 'model_rank_update').length, 1);
+});
+
 test('service bootstrap imports site settings once and keeps the recovery visible', t => {
   const { file } = sandbox(t);
   seed(file);

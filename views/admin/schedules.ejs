@@ -1,48 +1,81 @@
 <%- include('layout-open') %>
-<div class="admin-page">
+<%
+  const waiting = !runtime.agentEnabled ? 'AI 总开关已关闭。' :
+    !runtime.loopEnabled ? '自动循环已暂停。' :
+    runtime.rageActive ? '狂暴模式运行中，智能模式的定时任务暂不执行。' :
+    !runtime.providerConfigured ? '等待可用的文字 AI 提供商。' :
+    !runtime.schedulerActive ? '调度器尚未启动。' : '';
+%>
+<div class="admin-page schedules-page">
   <div class="page-header-bar">
-    <h1>定时任务</h1>
-    <div class="header-actions"><button class="btn btn-primary" onclick="document.getElementById('addTask').style.display='block'"><%- include('../partials/icon',{name:'plus'}) %>新增任务</button></div>
+    <div>
+      <h1>定时任务</h1>
+      <p class="page-header-subtitle">已调度 <%= runtime.cronJobs %> / <%= schedules.length %> 项 · 北京时间</p>
+    </div>
+    <button type="button" class="btn btn-primary" data-schedule-editor aria-controls="new-schedule" aria-expanded="false">
+      <%- include('../partials/icon', {name:'plus'}) %>新增任务
+    </button>
   </div>
-  <% if (typeof success !== 'undefined' && success) { %><div class="alert alert-success">操作成功</div><% } %>
+  <% if (error) { %><div class="alert alert-error" role="alert"><%= error %></div><% } %>
+  <% if (success) { %><div class="alert alert-success" role="status">任务配置已保存</div><% } %>
+  <% if (waiting) { %><p class="alert alert-warning"><%= waiting %> 已保存的任务将在智能调度恢复后生效。</p><% } %>
 
-  <div id="addTask" class="admin-panel" style="display:none">
-    <h2>新增定时任务</h2>
-    <form method="POST" action="/admin/schedules/add">
-      <input type="hidden" name="csrf_token" value="<%= csrfToken %>">
-      <div class="form-grid">
-        <div class="form-group"><label>任务类型</label>
-          <select name="task_type"><option value="news_collector">资讯采集</option><option value="plan_structure">结构规划</option><option value="generate_content">内容生成</option><option value="seo_update">SEO更新</option><option value="seo_expert_audit">SEO深度审计</option><option value="analyze">数据分析</option><option value="user_test">用户体验测评</option><option value="template_review">模板审查</option></select>
-        </div>
-        <div class="form-group"><label>Cron 表达式</label><input type="text" name="cron_expr" placeholder="0 8 * * *" required><small>分 时 日 月 周</small></div>
-        <div class="form-group"><label>描述</label><input type="text" name="description" placeholder="每天 8:00 生成文章"></div>
+  <form id="new-schedule" class="admin-panel schedule-editor" action="/admin/schedules/add" method="POST" hidden>
+    <input type="hidden" name="csrf_token" value="<%= csrfToken %>">
+    <div class="form-grid">
+      <div class="form-group">
+        <label for="new-type">任务类型</label>
+        <select id="new-type" name="task_type">
+          <% for (const [id, task] of Object.entries(tasks)) { %><option value="<%= id %>"><%= task.label %></option><% } %>
+        </select>
       </div>
-      <div class="form-actions"><button type="submit" class="btn btn-primary">保存</button><button type="button" class="btn btn-outline" onclick="document.getElementById('addTask').style.display='none'">取消</button></div>
-    </form>
-  </div>
+      <%- include('schedule-fields', {task:null, fieldId:'new'}) %>
+    </div>
+    <div class="form-actions"><button type="submit" class="btn btn-primary">添加任务</button>
+      <button type="button" class="btn btn-outline" data-cancel-schedule>取消</button>
+    </div>
+  </form>
 
-  <div class="admin-panel">
-    <table class="admin-table">
-      <thead><tr><th>任务</th><th>频率</th><th>状态</th><th>上次执行</th><th>操作</th></tr></thead>
-      <tbody>
-        <% schedules.forEach(function(s) { %>
-        <tr>
-          <td><strong><%= s.description || s.task_type %></strong></td>
-          <td><code><%= s.cron_expr %></code></td>
-          <td><span class="status-badge <%= s.enabled ? 'status-published' : 'status-archived' %>"><%= s.enabled ? '启用' : '禁用' %></span></td>
-          <td><%= s.last_run || '未执行' %></td>
-          <td class="td-actions">
-            <form method="POST" action="/admin/schedules/<%= s.id %>/toggle" style="display:inline">
+  <section class="admin-panel schedule-list" aria-label="已配置的任务">
+    <% if (!schedules.length) { %><p class="empty-state">还没有定时任务。</p><% } %>
+    <% for (const task of schedules) { const state = task.runtime; %>
+      <section class="schedule-item">
+        <div class="schedule-summary">
+          <div class="schedule-title">
+            <h2><%= task.label %></h2>
+            <code><%= task.cron_expr %></code>
+            <% if (task.description && task.description !== task.label) { %><p><%= task.description %></p><% } %>
+          </div>
+          <div>
+            <span class="status-badge status-<%= state.registered ? 'published' : state.error ? 'failed' : task.enabled ? 'quality' : 'draft' %>"><%= state.label %></span>
+            <% if (state.error) { %><p class="text-error"><%= state.error %></p><% } %>
+          </div>
+          <div class="schedule-dates">
+            <div>下次执行 <strong><%= state.nextRun || '—' %></strong></div>
+            <div>上次完成 <time><%= task.last_run || '—' %></time></div>
+          </div>
+          <div class="schedule-actions">
+            <button type="button" class="btn btn-outline btn-sm" data-schedule-editor aria-controls="edit-schedule-<%= task.id %>" aria-expanded="false">编辑</button>
+            <form method="POST" action="/admin/schedules/<%= task.id %>/toggle">
               <input type="hidden" name="csrf_token" value="<%= csrfToken %>">
-              <button class="btn btn-sm btn-outline"><%= s.enabled ? '禁用' : '启用' %></button></form>
-            <form method="POST" action="/admin/schedules/<%= s.id %>/delete" style="display:inline">
+              <input type="hidden" name="enabled" value="<%= task.enabled ? '0' : '1' %>">
+              <button type="submit" class="btn btn-outline btn-sm"><%= task.enabled ? '停用' : '启用' %></button>
+            </form>
+            <form method="POST" action="/admin/schedules/<%= task.id %>/delete" onsubmit="return confirm('确认删除这条定时任务？重启后也不会自动恢复。')">
               <input type="hidden" name="csrf_token" value="<%= csrfToken %>">
-              <button class="btn btn-sm btn-outline" onclick="return confirm('确认删除？')">删除</button></form>
-          </td>
-        </tr>
-        <% }); %>
-      </tbody>
-    </table>
-  </div>
+              <button type="submit" class="btn btn-outline btn-sm delete-link">删除</button>
+            </form>
+          </div>
+        </div>
+        <form class="schedule-editor" id="edit-schedule-<%= task.id %>" action="/admin/schedules/<%= task.id %>/edit" method="POST" hidden>
+          <input type="hidden" name="csrf_token" value="<%= csrfToken %>">
+          <div class="form-grid"><%- include('schedule-fields', {task,fieldId:task.id}) %></div>
+          <div class="form-actions"><button type="submit" class="btn btn-primary">保存修改</button>
+            <button type="button" class="btn btn-outline" data-cancel-schedule>取消</button>
+          </div>
+        </form>
+      </section>
+    <% } %>
+  </section>
 </div>
 <%- include('layout-close') %>

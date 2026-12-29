@@ -108,6 +108,7 @@ const DEFAULT_DATA = {
   agent_logs: [],
 
   // 定时任务
+  removed_default_schedules: {},
   schedule: [
     { id: 1, task_type: 'news_collector', cron_expr: '0 7,12,18 * * *', description: '每天 7/12/18 点采集资讯', enabled: 1, last_run: null },
     { id: 2, task_type: 'plan_structure', cron_expr: '0 7 1,15 * *', description: '每月1/15日 7:00 结构规划', enabled: 1, last_run: null },
@@ -149,8 +150,8 @@ function ensureDefaultSchedules() {
   if (!Array.isArray(data.schedule)) data.schedule = [];
   let added = 0;
   for (const schedule of DEFAULT_DATA.schedule) {
-    if (data.schedule.some(item => item.task_type === schedule.task_type)) continue;
-    const maxId = Math.max(0, ...data.schedule.map(item => Number(item.id || 0)));
+    if (data.removed_default_schedules[schedule.task_type] || data.schedule.some(item => item.task_type === schedule.task_type)) continue;
+    const maxId = Math.max(data._counters.schedule || 0, ...data.schedule.map(item => Number(item.id || 0)));
     data.schedule.push({ ...schedule, id: Math.max(schedule.id, maxId + 1), last_run: null });
     added++;
   }
@@ -890,9 +891,13 @@ function updateScheduleLastRun(id) {
 function getScheduleByType(taskType) { return getDb().schedule.find(s => s.task_type === taskType) || null; }
 function addSchedule(taskType, cronExpr, description) {
   return withLock(() => {
-    const maxId = Math.max(0, ...getDb().schedule.map(s => s.id));
-    getDb().schedule.push({ id: maxId + 1, task_type: taskType, cron_expr: cronExpr, description, enabled: 1, last_run: null });
+    const db = getDb();
+    const id = Math.max(db._counters.schedule || 0, ...db.schedule.map(s => s.id)) + 1;
+    db._counters.schedule = id;
+    delete db.removed_default_schedules[taskType];
+    db.schedule.push({ id, task_type: taskType, cron_expr: cronExpr, description, enabled: 1, last_run: null });
     scheduleSave();
+    return id;
   });
 }
 function updateSchedule(id, updates) {
@@ -903,7 +908,16 @@ function updateSchedule(id, updates) {
 }
 function deleteSchedule(id) {
   return withLock(() => {
-    getDb().schedule = getDb().schedule.filter(s => s.id !== id);
+    const db = getDb();
+    const removed = db.schedule.find(s => s.id === id);
+    if (!removed) return;
+    db.schedule = db.schedule.filter(s => s.id !== id);
+    db._counters.schedule = Math.max(db._counters.schedule || 0, id);
+    // 只记住管理员明确删除的最后一条内置任务。升级时仍补齐旧库缺少的新任务。
+    if (DEFAULT_DATA.schedule.some(s => s.task_type === removed.task_type) &&
+        !db.schedule.some(s => s.task_type === removed.task_type)) {
+      db.removed_default_schedules[removed.task_type] = true;
+    }
     scheduleSave();
   });
 }
