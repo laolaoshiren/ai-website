@@ -8,7 +8,7 @@ const TASKS = {
   seo_expert_audit: { label: 'SEO 深度审计', role: 'seo_expert' },
   analyze: { label: '数据分析', role: 'analyzer' },
   user_test: { label: '用户体验测评', role: 'user_tester' },
-  template_review: { label: '模板审查', role: 'technician' },
+  template_review: { label: '模板审查', role: 'technician', providerOptional: true },
   vision_model_scan: { label: '视觉能力扫描', role: 'technician' },
   model_rank_update: { label: '模型排行更新', role: 'model_ranker', providerOptional: true },
 };

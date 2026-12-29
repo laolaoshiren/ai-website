@@ -176,10 +176,14 @@ async function executeTaskInOperation(taskType, operationEpoch) {
         logAgent('analyzer', '数据分析', 'success', `完成: ${result.insights} 条洞察`, aiMeta(result));
         break;
       }
-      case 'template_review':
-        logAgent('technician', '模板审查', 'success', '模板审查暂未启用');
-        result = { skipped: true };
+      case 'template_review': {
+        const { auditTheme, describeAudit } = require('../routes/theme-audit');
+        result = await auditTheme(getSetting('frontend_theme'), () => assertAIAgentEnabled({ epoch: operationEpoch }));
+        assertAIAgentEnabled({ epoch: operationEpoch });
+        if (result.issues.length) throw new Error(describeAudit(result));
+        logAgent('technician', '模板审查', 'success', describeAudit(result));
         break;
+      }
       case 'vision_model_scan': {
         const { ensureVisionProviderCapabilities, visionCapableProviderCandidates, parseAIProviderModels } = require('../ai/client');
         const activeProviders = getAIProviders().filter(p => p.enabled);
