@@ -28,3 +28,12 @@ test('docker image records the source revision for admin update checks', () => {
   assert.match(workflow, /build-args:/);
   assert.match(workflow, /APP_REVISION=\$\{\{ github\.sha \}\}/);
 });
+
+test('published digest probe checks compression, preview isolation and durable crawler activity offline', () => {
+  const workflow = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'docker.yml'), 'utf8');
+  assert.match(workflow, /--network none/);
+  assert.match(workflow, /content-encoding/);
+  assert.match(workflow, /PRAGMA quick_check/);
+  assert.match(workflow, /crawl_stats/);
+  assert.match(workflow, /assert\.doesNotMatch\(await repeat\.text\(\), \/noindex/);
+});
