@@ -83,7 +83,8 @@ async function executeAutonomy({ now = Date.now(), automatic = true, rewrite } =
         break;
       }
       case 'article_refresh': {
-        const result = await require('./article-maintenance').maintainArticle({ articleId, automatic, now });
+        const result = await require('./agent-log-context').withUsageContext({ articleId, taskType: type },
+          () => require('./article-maintenance').maintainArticle({ articleId, automatic, now }));
         state = result.state === 'updated' ? 'applied' : result.state;
         detail = result.detail || '未替换原文';
         break;

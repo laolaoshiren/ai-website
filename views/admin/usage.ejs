@@ -1,0 +1,58 @@
+<%- include('layout-open') %>
+<%
+  const { total } = report;
+  const money = row => row.unpriced === row.requests ? '—' : '$' + (row.nanoUsd / 1e9).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 6 });
+%>
+<div class="admin-page usage-page">
+  <div class="page-header-bar">
+    <div><h1>用量与成本</h1><p class="text-muted"><%= report.start %> 至 <%= report.end %> · 北京时间</p></div>
+    <a class="btn btn-outline" href="/admin/providers">管理提供商</a>
+  </div>
+  <div class="metric-grid">
+    <div class="metric-tile"><span>已计价部分</span><strong><%= money(total) %></strong><small>美元估算 · 未计价 <%= total.unpriced %> 次</small></div>
+    <div class="metric-tile"><span>模型请求</span><strong><%= total.requests.toLocaleString() %></strong><small>含重试 · 失败 <%= total.failures %> 次</small></div>
+    <div class="metric-tile"><span>已报告 Token</span><strong><%= total.tokens.toLocaleString() %></strong><small>缓存命中 <%= total.cached.toLocaleString() %></small></div>
+    <div class="metric-tile"><span>生成图片</span><strong><%= total.images %></strong><small>全部调用中 <%= total.unknownUsage %> 次用量未知</small></div>
+  </div>
+  <section class="admin-panel">
+    <nav class="editorial-tabs" aria-label="用量统计维度">
+      <% for (const [key, label] of Object.entries(tabs)) { %><a href="/admin/usage?tab=<%= key %>" <%- tab === key ? 'aria-current="page"' : '' %>><%= label %></a><% } %>
+    </nav>
+    <% if (tab === 'rates') { %>
+      <p class="text-muted">每百万 Token 或每张图的美元单价。按请求模型记录，修改不会追溯重算。显式填 0 代表免费，缺少适用单价或用量时单列为未计价。</p>
+      <% for (const row of rows) { %>
+        <form method="post" action="/admin/usage/rates" class="rate-form" data-async-form>
+          <input type="hidden" name="csrf_token" value="<%= csrfToken %>">
+          <% for (const key of ['providerId','kind','model']) { %><input type="hidden" name="<%= key %>" value="<%= row[key] %>"><% } %>
+          <div><strong><%= row.model %></strong><small><%= row.provider %> · <%= row.kind === 'image' ? '生图' : '文本' %></small></div>
+          <% for (const [key, label] of Object.entries(row.kind === 'image' ? { image: '每张图片' } : { input: '输入', cached: '缓存输入', output: '输出' })) { %>
+            <label><%= label %><input type="number" min="0" max="99999.99999999" step="any" inputmode="decimal" name="<%= key %>" value="<%= row[key] ?? '' %>" placeholder="未设"></label>
+          <% } %>
+          <label><input type="checkbox" name="clear" value="1"> 清除</label><button type="submit" class="btn btn-outline">保存</button>
+        </form>
+      <% } %>
+      <% if (!rows.length) { %><p class="empty-state">添加提供商和模型后，即可设置对应单价。</p><% } %>
+    <% } else if (!rows.length) { %>
+      <p class="empty-state"><%= tab === 'articles' ? '近 30 天还没有关联文章的模型调用。' : '近 30 天暂无调用记录。' %> 历史稿件没有完整用量时不补算费用。</p>
+    <% } else { %>
+      <% if (tab === 'articles') { %><p class="text-muted">浏览为近 30 天留存事件。搜索点击来自<%= feedback.available ? feedback.startDate + ' 至 ' + feedback.endDate + ' 的样本' : ' Search Console，尚无可用数据' %>。两者口径不同，不能相加。</p><% } %>
+      <table class="admin-table">
+        <thead><tr><th><%= tabs[tab].slice(1) %></th><th>请求 / 失败</th><th>Token / 图片</th><th>未计价</th><th>已计价部分</th>
+          <% if (tab === 'articles') { %><th>浏览 / 搜索点击</th><th>每次浏览</th><% } %></tr></thead>
+        <tbody><% for (const row of rows) { %>
+          <tr>
+            <td><% if (row.exists) { %><a href="/admin/articles/<%= row.id %>/edit"><%= row.label %></a><% } else { %><%= row.label %><% } %>
+              <% if (row.provider) { %><small><%= row.provider %> · <%= row.kind === 'image' ? '生图' : '文本' %></small><% } %></td>
+            <td><%= row.requests %> / <%= row.failures %></td><td><%= row.tokens.toLocaleString() %> / <%= row.images %></td>
+            <td><%= row.unpriced %> 次</td><td><%= money(row) %></td>
+            <% if (tab === 'articles') { %><td><%= row.views %> / <%= clicks.get(row.id) ?? '—' %></td>
+              <td><%= row.views && !row.unpriced ? money({ ...row, nanoUsd: row.nanoUsd / row.views }) : '—' %></td><% } %>
+          </tr>
+        <% } %></tbody>
+      </table>
+    <% } %>
+    <%- include('../partials/pagination', { pagination }) %>
+    <% if (report.truncated) { %><p class="text-muted">已达 30,000 组日汇总的保留上限，早期数据可能不完整。</p><% } %>
+  </section>
+</div>
+<%- include('layout-close') %>

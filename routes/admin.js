@@ -304,6 +304,7 @@ router.use((req, res, next) => {
 });
 
 require('./admin-indexing').registerIndexing(router, requireCsrf);
+require('./admin-editorial').registerEditorial(router, requireCsrf);
 
 // ============ 登录页面 ============
 router.get('/login', (req, res) => {
@@ -1125,7 +1126,7 @@ router.post('/articles/:id/polish', requireCsrf, async (req, res) => {
       const { data } = await withAgentLogContext(polishLogId, () => callAIForJSON([
         { role: 'system', content: '你是专业的内容编辑。请润色以下文章，使其更专业、更有深度、更易读。保持原文结构和核心观点，但提升文字质量和信息密度。以 JSON 格式返回。' },
         { role: 'user', content: `请润色以下文章（当前日期：${new Date().toLocaleDateString('zh-CN')}）：\n\n标题：${article.title}\n\n${article.content_md}\n\n返回 JSON: {"title":"润色后标题","summary":"润色后摘要","content_md":"润色后全文","seo_title":"SEO标题","seo_description":"SEO描述"}` }
-      ], { maxTokens: 8192 }));
+      ], { maxTokens: 8192, taskType: 'polish', articleId: article.id }));
       assertAIAgentEnabled();
       const { marked } = require('marked');
       const { createDOMPurify } = require('../ai/utils');

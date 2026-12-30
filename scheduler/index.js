@@ -7,7 +7,7 @@ const { createCronRegistry } = require('./cron-registry');
 const { getSchedules, updateScheduleLastRun, getPlannedPages, getPageById, claimPlannedPages, renewPageClaim, releasePageClaim, retryTimeAfterAttempts, recoverExpiredWritingPages, getStats, logAgent, updateAgentStatus, getAIProviders, setSetting } = require('../db/database');
 const { isAIConfigured, getSetting } = require('../config');
 const { logArticleOutcome } = require('./article-outcome');
-const { withAgentLogContext } = require('../ai/agent-log-context');
+const { withAgentLogContext, withUsageContext } = require('../ai/agent-log-context');
 const {
   assertAIAgentEnabled,
   isAIAgentEnabled,
@@ -61,7 +61,8 @@ async function writeClaimedPage(page, epoch, reviewerAction = '审核文章') {
     }
     const { generateArticle } = require('../ai/writer');
     const logId = logAgent('writer', '撰写文章', 'running', `撰写: ${page.title}`);
-    const result = await withAgentLogContext(logId, () => generateArticle(page));
+    const result = await withAgentLogContext(logId, () =>
+      withUsageContext({ articleId: page.id, taskType: 'generate_content' }, () => generateArticle(page)));
     assertAIAgentEnabled({ epoch });
     logArticleOutcome(logAgent, page, result, { reviewerAction });
     return result;

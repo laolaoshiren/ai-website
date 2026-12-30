@@ -51,7 +51,7 @@ function saveChange(table, value, extra) {
 }
 
 function saveRecords(table, rows) {
-  if (!rows.length || replacement.getStore()) return;
+  if (!rows.length || (table !== 'usage' && replacement.getStore())) return;
   mergeRecords(getDb(), table, rows);
   saveChange(table, rows);
 }
@@ -156,6 +156,7 @@ const DEFAULT_DATA = {
   revisions: [],
   maintenance: [],
   decisions: [],
+  usage: [],
   index_jobs: [],
   crawl_stats: [],
   search_inspections: [],

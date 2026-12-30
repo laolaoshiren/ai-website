@@ -2,7 +2,7 @@
  const currentAdminPath = typeof currentPath === 'string' ? currentPath : '/admin';
  const consoleTitle = typeof siteTitle === 'string' && siteTitle ? siteTitle : 'AI 智能网站';
  const navGroups = [
-   ['概览', [['/admin','控制面板','dashboard'], ['/admin/indexing','搜索与收录','globe']]],
+   ['概览', [['/admin','控制面板','dashboard'], ['/admin/maintenance','内容维护','list'], ['/admin/indexing','搜索与收录','globe'], ['/admin/usage','用量与成本','activity']]],
    ['内容', [['/admin/articles','文章管理','article'], ['/admin/categories','栏目管理','folder'], ['/admin/templates','模板设置','theme'], ['/admin/ads','广告管理','sound'], ['/admin/friend-links','友情链接','link']]],
    ['自动运营', [['/admin/providers','AI 提供商','chip'], ['/admin/model-rankings','模型排行','chart'], ['/admin/schedules','定时任务','calendar'], ['/admin/logs','Agent 日志','logs']]],
    ['系统', [['/admin/settings','系统设置','settings'], ['/admin/backup','备份还原','backup'], ['/admin/update','系统更新','refresh']]],

@@ -406,6 +406,8 @@ async function requestChatCompletion(provider, credential, messages, options = {
   assertAIAgentEnabled({ epoch: operationEpoch });
   const fetchImpl = options.fetchImpl || fetch;
   const { apiKey, model } = credential;
+  const usageEntry = { provider, model, task: options.taskType, articleId: options.articleId };
+  const { recordUsage } = require('./usage');
   const url = `${provider.base_url.replace(/\/+$/, '')}/chat/completions`;
   const plan = reasoningProfilesFor(provider, model, options);
   const candidates = [...plan.profiles, null];
@@ -419,6 +421,7 @@ async function requestChatCompletion(provider, credential, messages, options = {
       assertAIAgentEnabled({ epoch: operationEpoch });
       const body = buildChatCompletionBody(provider, model, messages, options, profile, requestConfig);
       let response;
+      let data;
       try {
         response = await fetchImpl(url, {
           method: 'POST',
@@ -426,15 +429,18 @@ async function requestChatCompletion(provider, credential, messages, options = {
           body: JSON.stringify(body),
           signal: createAIAgentRequestSignal(options.timeoutMs ?? DEFAULT_AI_TIMEOUT_MS, { epoch: operationEpoch }),
         });
+        if (response.ok && typeof response.json === 'function') data = await response.json();
       } catch (err) {
+        recordUsage({ ...usageEntry, ok: false });
         try { assertAIAgentEnabled({ epoch: operationEpoch }); } catch (controlErr) { throw controlErr; }
         throw err;
       }
+      recordUsage({ ...usageEntry, ok: response.ok, usage: data?.usage });
       assertAIAgentEnabled({ epoch: operationEpoch });
 
       if (response.ok) {
         if (plan.cacheDecision) rememberReasoningDecision(provider, model, profile, requestConfig, { forceRefresh: plan.reprobe });
-        return { response, body, profile, requestConfig, url };
+        return { response, data, body, profile, requestConfig, url };
       }
 
       let errorText;
@@ -552,6 +558,7 @@ async function testProviderVisionCapabilities(provider, options = {}) {
         assertAIAgentEnabled({ epoch: operationEpoch });
         const request = await requestChatCompletion(provider, { apiKey, model }, buildVisionProbeMessages(), {
           ...options,
+          taskType: 'vision_model_scan',
           temperature: 0,
           maxTokens: 80,
           reasoningBudgetTokens: 2048,
@@ -579,7 +586,7 @@ async function testProviderVisionCapabilities(provider, options = {}) {
           continue;
         }
 
-        const data = await response.json();
+        const data = request.data;
         assertAIAgentEnabled({ epoch: operationEpoch });
         const content = data.choices?.[0]?.message?.content || '';
         const supported = isVisionProbeSuccess(content);
@@ -845,6 +852,7 @@ function startRecovery() {
         const provider = providers[0];
         const { apiKey, model } = chooseProviderCredential(provider, { first: true });
         const request = await requestChatCompletion(provider, { apiKey, model }, [{ role: 'user', content: 'hi' }], {
+          taskType: 'provider_recovery',
           maxTokens: 5,
           reasoning: false,
           timeoutMs: 10000,
@@ -1018,7 +1026,7 @@ async function callProvider(provider, messages, options = {}) {
       throw attachAIErrorMeta(new Error(`API 错误 (${response.status}): ${errorMsg}`), provider, model);
     }
 
-    const data = await response.json();
+    const data = request.data;
     assertAIAgentEnabled({ epoch: operationEpoch });
     const content = data.choices?.[0]?.message?.content || '';
     const tokensUsed = data.usage?.total_tokens || 0;
@@ -1219,12 +1227,13 @@ async function testConnection(provider) {
     const operationEpoch = getAIAgentRuntimeEpoch();
     const { apiKey, model } = chooseProviderCredential(provider, { first: true });
     const request = await requestChatCompletion(provider, { apiKey, model }, [{ role: 'user', content: '回复"连接成功"' }], {
+      taskType: 'provider_check',
       maxTokens: 50,
       reasoningBudgetTokens: 2048,
     });
     const response = request.response;
     if (!response.ok) return { success: false, error: `HTTP ${response.status}: ${String(request.errorText || '').slice(0, 200)}` };
-    const data = await response.json();
+    const data = request.data;
     assertAIAgentEnabled({ epoch: operationEpoch });
     const visionTarget = provider.enabled ? provider : { ...provider, enabled: true };
     await ensureVisionProviderCapabilities([visionTarget], { forceVisionCheck: true });
