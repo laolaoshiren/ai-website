@@ -4,7 +4,6 @@ const MOA_TASKS = new Set(['generate_content', 'humanize_content']);
 
 function shouldUseMoA(options = {}, config = {}) {
   if (options.moa === false) return false;
-  if (options.useTools) return false;
   if (config.moa_enabled !== '1') return false;
   return MOA_TASKS.has(options.taskType);
 }

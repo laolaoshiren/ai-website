@@ -47,7 +47,7 @@ Docker 一键安装会同时安装“后台网页更新执行器”。之后进�
 
 - **搜索引擎为主**：DuckDuckGo + Bing 并发搜索，零配置，支持任意主题
 - **Tavily 为加强**：有 API Key 就用，支持多 Key 管理、验证和轮询使用
-- **AI 管理的 RSS**：AI 自动发现并保存与网站主题相关的 RSS 源
+- **RSS 补充来源**：Bing News、Google News 及数据库中已托管的主题源
 - **兜底策略**：Tavily 不可用时，仍会继续使用免费搜索引擎和 RSS，不阻塞采集 Agent
 - 搜索词自动带上网站主题上下文，换个美食网站也能正常工作
 
@@ -271,19 +271,25 @@ npm start
 │   ├── user-tester.js     # 用户体验测评 Agent
 │   ├── analyzer.js        # 数据分析 Agent
 │   ├── seo-agent.js       # SEO 技术 Agent
-│   ├── template-editor.js # 模板编辑 Agent
-│   ├── tools.js           # Agent 工具系统（搜索、抓取、RSS 管理）
+│   ├── research.js        # 按站点方向积累、过滤与复用资料
+│   ├── article-maintenance.js # 旧文复核与非破坏性更新
+│   ├── autonomy-executor.js # 心跳决策、执行与退避
+│   ├── usage.js           # 请求级用量和费用归集
 │   ├── prompts.js         # 所有 Agent 提示词
 │   └── utils.js           # 工具函数（slugify、DOMPurify）
 ├── scheduler/
 │   └── index.js           # 定时任务 + 狂暴模式 + 冷启动
 ├── db/
 │   ├── database.js        # 数据读写、合并保存、失败重试和缓存
+│   ├── delta-store.js     # SQLite 增量批次与检查点重放
 │   ├── json-store.js      # JSON 快照校验、原子替换和启动恢复
 │   └── bootstrap.js       # 初始化数据库、管理员和环境变量配置
 ├── routes/
 │   ├── admin.js           # 后台路由（认证 + CSRF + 限流）
 │   ├── public.js          # 前台路由（首页/分类/文章/搜索/归档）
+│   ├── admin-articles.js  # 文章读写、润色和恢复
+│   ├── admin-editorial.js # 维护记录和用量报告
+│   ├── public-cache.js    # 公开 HTML 缓存与压缩
 │   ├── frontend-theme.js  # 前台模板注册、预览、渲染和兜底
 │   ├── pagination.js      # 前后台分页工具
 │   ├── agent-status.js    # Agent 中文状态归一化

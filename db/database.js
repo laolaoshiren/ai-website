@@ -1032,15 +1032,6 @@ function deleteSchedule(id) {
   });
 }
 
-// ============ 模板历史 ============
-function saveTemplateHistory(filePath, content, changeNote) {
-  return withLock(() => {
-    getDb().template_history.push({ id: nextId('template_history'), file_path: filePath, content, change_note: changeNote, created_at: now() });
-    scheduleSave();
-  });
-}
-function getLatestTemplateHistory(filePath) { const items = getDb().template_history.filter(h => h.file_path === filePath); return items.length > 0 ? items[items.length - 1] : null; }
-
 // 仅在候选内容通过检查并且磁盘保存成功后替换原站。中途退出无需恢复半成品。
 async function replaceContent(build, beforeCommit = () => {}) {
   if (rebuilding) throw new Error('正在重新规划内容，请勿重复提交');
@@ -1151,7 +1142,7 @@ module.exports = {
   enrichPage, getStats,
   recordAnalytics, getAnalyticsSummary, saveRecords,
   getSchedules, updateScheduleLastRun, getScheduleByType, addSchedule, updateSchedule, deleteSchedule,
-  saveTemplateHistory, getLatestTemplateHistory, replaceContent,
+  replaceContent,
   getAds, getActiveAds, addAd, updateAd, deleteAd,
   getFriendLinks, getActiveFriendLinks, addFriendLink, updateFriendLink, deleteFriendLink,
   AGENT_LOG_RETENTION_LIMIT

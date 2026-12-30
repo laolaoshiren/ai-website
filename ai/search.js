@@ -1,10 +1,10 @@
 /**
- * 联网搜索模块 v3 - 多引擎搜索 + AI 自管理 RSS
+ * 联网搜索模块 v3 - 多引擎搜索 + 托管 RSS
  *
  * 架构：
  *   搜索引擎为主（DuckDuckGo / Bing / SearXNG，无需 API Key）
  *   Tavily 为加强（有 key 就用，没有不影响）
- *   RSS 为辅助（AI 自动发现并保存符合网站主题的源）
+ *   RSS 为辅助（复用已配置的主题源）
  */
 const https = require('https');
 const http = require('http');
@@ -257,27 +257,6 @@ async function searchSearXNG(query, maxResults = 5) {
 
 // ==================== Tavily（付费加强） ====================
 
-async function searchTavilySingle(query, maxResults = 5) {
-  const apiKey = getConfig('tavily_api_key');
-  if (!apiKey) return [];
-  try {
-    const result = await postJSON('https://api.tavily.com/search', {
-      api_key: apiKey, query, max_results: maxResults,
-      search_depth: 'basic', include_answer: false,
-    });
-    if (!result.results || !Array.isArray(result.results)) return [];
-    return result.results.map(r => ({
-      title: r.title || '', url: r.url || '',
-      snippet: (r.content || '').slice(0, 300), source: 'tavily',
-    }));
-  } catch (err) {
-    console.error('Tavily 搜索失败:', err.message);
-    return [];
-  }
-}
-
-// ==================== RSS 辅助（AI 自管理） ====================
-
 let tavilyKeyCursor = 0;
 
 function parseTavilyKeys(value = '') {
@@ -525,43 +504,10 @@ function getManagedFeeds() {
   try {
     const { getSetting } = require('../db/database');
     const feedsJson = getSetting('rss_feeds');
-    if (feedsJson) return JSON.parse(feedsJson);
+    const feeds = JSON.parse(feedsJson || '[]');
+    if (Array.isArray(feeds)) return feeds.filter(item => typeof item?.url === 'string' && /^https?:\/\//i.test(item.url));
   } catch {}
   return [];
-}
-
-/**
- * 保存 AI 自管理的 RSS 源列表
- */
-function saveManagedFeeds(feeds) {
-  try {
-    const { setSetting } = require('../db/database');
-    setSetting('rss_feeds', JSON.stringify(feeds));
-  } catch {}
-}
-
-/**
- * AI 发现并添加新的 RSS 源
- * @param {string} url - RSS URL
- * @param {string} reason - 添加原因（如："该源覆盖美食领域"）
- */
-async function discoverFeed(url, reason) {
-  const operationEpoch = getAIAgentRuntimeEpoch();
-  assertAIAgentEnabled({ epoch: operationEpoch });
-  const feeds = getManagedFeeds();
-  if (feeds.find(f => f.url === url)) return; // 已存在
-  // 验证是否可用
-  try {
-    const xml = await fetchUrl(url, 8000);
-    assertAIAgentEnabled({ epoch: operationEpoch });
-    const items = parseRSS(xml);
-    if (items.length === 0) return;
-    feeds.push({ url, reason, added_at: new Date().toISOString(), items_found: items.length });
-    saveManagedFeeds(feeds);
-    console.log(`  📡 发现新 RSS 源: ${url} (${reason})`);
-  } catch (err) {
-    assertAIAgentEnabled({ epoch: operationEpoch });
-  }
 }
 
 /**
@@ -702,9 +648,7 @@ module.exports = {
   searchWeb,
   getLatestNews,
   fetchRSS,
-  discoverFeed,
   getManagedFeeds,
-  saveManagedFeeds,
   collectSearchResults,
   searchTavily,
   testTavilyKeys,
