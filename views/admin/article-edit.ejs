@@ -1,69 +1,86 @@
 <%- include('layout-open') %>
-<div class="admin-page">
+<%
+  const existing = !!article?.id;
+  const check = article?.fact_check;
+  const auditLabels = { matched: '找到对应片段', unsupported: '存在资料缺口', no_claims: '未识别到需对照的数字或引语' };
+  const hasHistory = typeof history !== 'undefined' && history.length && article?.status === 'published';
+%>
+<div class="admin-page editor-page">
   <div class="page-header-bar">
-    <h1><%= article && article.id ? '编辑文章' : '新建文章' %></h1>
-    <div class="header-actions"><a href="/admin/articles" class="btn btn-outline">← 返回列表</a></div>
+    <div><h1><%= existing ? '编辑文章' : '新建文章' %></h1>
+      <% if (article?.updated_at) { %><p class="page-header-subtitle">上次保存 <%= article.updated_at %></p><% } %>
+    </div>
+    <div class="header-actions">
+      <a class="btn btn-outline editor-jump" href="#publishing">发布设置</a>
+      <% if (hasHistory) { %><a class="btn btn-outline" href="#history">版本历史 · <%= history.length %></a><% } %>
+      <a href="/admin/articles" class="btn btn-outline">返回列表</a>
+    </div>
   </div>
-  <% if (typeof success !== 'undefined' && success) { %><div class="alert alert-success"><%= success %></div><% } %>
-  <% if (typeof error !== 'undefined' && error) { %><div class="alert alert-error"><%= error %></div><% } %>
-
+  <% if (typeof success !== 'undefined' && success) { %><div class="alert alert-success" role="status"><%= success %></div><% } %>
+  <% if (typeof error !== 'undefined' && error) { %><div class="alert alert-error" role="alert"><%= error %></div><% } %>
+  <% if (article?.status === 'writing') { %><div class="alert alert-warning">这篇文章正在写作，保存为其他状态会取消当前写作任务。</div><% } %>
   <form method="POST" action="/admin/articles/save" data-article-editor>
-      <input type="hidden" name="csrf_token" value="<%= csrfToken %>">
-      <% if (typeof baseVersion !== 'undefined' && baseVersion) { %><input type="hidden" name="base_version" value="<%= baseVersion %>"><% } %>
-    <% if (article && article.id) { %><input type="hidden" name="id" value="<%= article.id %>"><% } %>
-
-    <div class="admin-panel">
-      <h2>基本信息</h2>
-      <div class="form-grid">
-        <div class="form-group form-group-full"><label>标题</label><input type="text" name="title" value="<%= article ? article.title : '' %>" required></div>
-        <div class="form-group"><label>URL 标识</label><input type="text" name="slug" value="<%= article ? article.slug : '' %>" placeholder="自动生成"></div>
-        <div class="form-group"><label>栏目</label>
-          <select name="category_id"><option value="">自动选择有效栏目</option><% categories.forEach(function(cat) { %><option value="<%= cat.id %>" <%= article && article.category_id === cat.id ? 'selected' : '' %>><%= cat.name %></option><% }); %></select>
+    <input type="hidden" name="csrf_token" value="<%= csrfToken %>">
+    <% if (typeof baseVersion !== 'undefined' && baseVersion) { %><input type="hidden" name="base_version" value="<%= baseVersion %>"><% } %>
+    <% if (existing) { %><input type="hidden" name="id" value="<%= article.id %>"><% } %>
+    <div class="editor-body">
+      <div class="admin-panel">
+        <div class="form-group"><label>标题</label><input type="text" name="title" value="<%= article?.title || '' %>" required></div>
+        <div class="form-group"><label>摘要</label><textarea name="summary" rows="3"><%= article?.summary || '' %></textarea></div>
+        <div class="form-group">
+          <label for="article-markdown">正文（Markdown 格式）<output class="text-muted" data-length></output></label>
+          <% if (article?.content_html && !article.content_md) { %><p class="alert alert-warning">旧版正文只有 HTML。留空保留原文，填写 Markdown 会替换正文。</p><% } %>
+          <textarea id="article-markdown" name="content_md" rows="23" class="editor-textarea"><%= article?.content_md || '' %></textarea>
         </div>
-        <div class="form-group form-group-full"><label>摘要</label><textarea name="summary" rows="2"><%= article ? article.summary : '' %></textarea></div>
       </div>
+      <details class="admin-panel editor-seo">
+        <summary>搜索展示与关键词</summary>
+        <div class="form-grid">
+          <div class="form-group"><label>SEO 标题</label><input type="text" name="seo_title" value="<%= article?.seo_title || '' %>" placeholder="留空使用文章标题"></div>
+          <div class="form-group"><label>SEO 关键词</label><input type="text" name="seo_keywords" value="<%= article?.seo_keywords || '' %>" placeholder="关键词1, 关键词2"></div>
+          <div class="form-group form-group-full"><label>SEO 描述</label><textarea name="seo_description" rows="2"><%= article?.seo_description || '' %></textarea></div>
+        </div>
+      </details>
     </div>
-
-    <div class="admin-panel">
-      <div class="panel-title-row"><h2>文章内容</h2><output class="text-muted" data-length></output></div>
-      <div class="form-group"><label>正文（Markdown 格式）</label>
-        <textarea name="content_md" rows="20" class="editor-textarea"><%= article ? article.content_md : '' %></textarea>
-      </div>
-      <% if (article && article.id) { %>
-      <div class="form-actions"><button type="submit" formaction="/admin/articles/<%= article.id %>/polish" class="btn btn-outline" data-polish formmethod="POST" <%= typeof consoleAgentEnabled !== 'undefined' && !consoleAgentEnabled ? 'disabled' : '' %>>AI 润色</button>
-        <span class="text-muted" data-polish-hint><%= typeof consoleAgentEnabled !== 'undefined' && !consoleAgentEnabled ? '总开关已关闭' : '仅处理已保存的版本' %></span>
-      </div>
-      <% } %>
-    </div>
-
-    <div class="admin-panel">
-      <h2>SEO 设置</h2>
-      <div class="form-grid">
-        <div class="form-group"><label>SEO 标题</label><input type="text" name="seo_title" value="<%= article ? (article.seo_title || '') : '' %>" placeholder="留空使用文章标题"></div>
-        <div class="form-group"><label>SEO 关键词</label><input type="text" name="seo_keywords" value="<%= article ? (article.seo_keywords || '') : '' %>" placeholder="关键词1, 关键词2"></div>
-        <div class="form-group form-group-full"><label>SEO 描述</label><textarea name="seo_description" rows="2"><%= article ? (article.seo_description || '') : '' %></textarea></div>
-      </div>
-    </div>
-
-    <div class="admin-panel">
-      <h2>发布设置</h2>
-      <div class="form-grid">
+    <aside class="editor-options" id="publishing">
+      <section class="admin-panel">
+        <h2>发布设置</h2>
         <div class="form-group"><label>状态</label>
           <select name="status">
-            <option value="draft" <%= article && article.status === 'draft' ? 'selected' : '' %>>草稿</option>
-            <option value="published" <%= article && article.status === 'published' ? 'selected' : '' %>>已发布</option>
-            <option value="planned" <%= article && article.status === 'planned' ? 'selected' : '' %>>计划中</option>
-            <option value="archived" <%= article && article.status === 'archived' ? 'selected' : '' %>>已归档</option>
+            <% for (const [key,label] of [['draft','草稿'],['published','已发布'],['planned','计划中'],['archived','已归档']]) { %>
+              <option value="<%= key %>" <%= article?.status === key ? 'selected' : '' %>><%= label %></option>
+            <% } %>
           </select>
         </div>
-        <div class="form-group"><label><input type="checkbox" name="featured" <%= article && article.featured ? 'checked' : '' %>> 设为精选推荐</label></div>
-      </div>
-    </div>
-
-    <div class="form-actions" style="margin-top:1.5rem">
-      <button type="submit" class="btn btn-primary btn-lg">保存文章</button>
-      <a href="/admin/articles" class="btn btn-outline btn-lg">取消</a>
-    </div>
+        <div class="form-group"><label>栏目</label>
+          <select name="category_id"><option value="">自动选择有效栏目</option><% for (const cat of categories) { %><option value="<%= cat.id %>" <%= article?.category_id === cat.id ? 'selected' : '' %>><%= cat.name %></option><% } %></select>
+        </div>
+        <div class="form-group"><label>URL 标识</label><input type="text" name="slug" value="<%= article?.slug || '' %>" placeholder="自动生成"></div>
+        <div class="form-group"><label><input type="checkbox" name="featured" <%= article?.featured ? 'checked' : '' %>> 设为精选推荐</label></div>
+        <button type="submit" class="btn btn-primary btn-block" data-editor-submit>保存文章</button>
+        <p class="panel-subtle" data-editor-result role="status">Ctrl + S 保存</p>
+      </section>
+      <% if (existing) { %>
+        <section class="admin-panel" data-editor-evidence>
+          <h2>资料对照</h2>
+          <% if (check) { %>
+            <p class="<%= check.status === 'unsupported' ? 'text-error' : 'text-muted' %>"><%= auditLabels[check.status] || '未检查' %> · <%= check.supported %> / <%= check.total %></p>
+            <% for (const item of check.missing || []) { %>
+              <p class="evidence-gap"><strong><%= item.claim %></strong><br><%= item.context %></p>
+            <% } %>
+            <% for (const item of check.matches || []) { %>
+              <details><summary><%= item.claim %></summary><p><%= item.passage %></p>
+              <% if (/^https?:\/\//i.test(item.url)) { %><a target="_blank" rel="noopener noreferrer" href="<%= item.url %>">原始资料 ↗</a><% } %></details>
+            <% } %>
+          <% } else { %><p class="panel-subtle">这篇文章没有逐条核对记录。</p><% } %>
+          <% if (article.next_retry_at) { %><p class="panel-subtle">下次重试 <%= article.next_retry_at %></p><% } %>
+        </section>
+        <section class="admin-panel editor-polish">
+          <button type="submit" formaction="/admin/articles/<%= article.id %>/polish" class="btn btn-outline" data-polish formmethod="POST" <%= typeof consoleAgentEnabled !== 'undefined' && !consoleAgentEnabled ? 'disabled' : '' %>>AI 润色</button>
+          <p class="panel-subtle" data-polish-hint><%= typeof consoleAgentEnabled !== 'undefined' && !consoleAgentEnabled ? '总开关已关闭' : '仅处理已保存的版本' %></p>
+        </section>
+      <% } %>
+    </aside>
   </form>
   <% if (typeof history !== 'undefined' && history.length && article?.status === 'published') { %>
     <section class="admin-panel revision-history" id="history">
