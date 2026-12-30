@@ -156,6 +156,7 @@ const DEFAULT_DATA = {
   index_jobs: [],
   crawl_stats: [],
   search_inspections: [],
+  search_performance: {},
 
   // 模板历史
   template_history: [],
@@ -683,6 +684,10 @@ function setSearchInspections(results) {
   getDb().search_inspections = results.slice(0, 300);
   saveChange('search_inspections', getDb().search_inspections);
 }
+function setSearchPerformance(report) {
+  getDb().search_performance = report;
+  saveChange('search_performance', report);
+}
 function recordCrawl(engine, section, status) {
   const timestamp = now();
   const day = timestamp.slice(0, 10);
@@ -1034,7 +1039,7 @@ async function replaceContent(build, beforeCommit = () => {}) {
     const snapshot = {
       ...live,
       pages: structuredClone(draft.pages), categories: structuredClone(draft.categories),
-      analytics: [], research: [], template_history: [], index_jobs: [], crawl_stats: [], search_inspections: [],
+      analytics: [], research: [], template_history: [], index_jobs: [], crawl_stats: [], search_inspections: [], search_performance: {},
       settings: { ...live.settings, last_strategy_notes: draft.strategy },
       _counters: { ...live._counters, categories: draft._counters.categories, pages: draft._counters.pages,
         analytics: 0, template_history: 0 },
@@ -1113,7 +1118,7 @@ module.exports = {
   getContentRevision: () => replacement.getStore()?.revision ?? contentRevision,
   isStagingContent: () => !!replacement.getStore(),
   isRebuilding: () => rebuilding,
-  getIndexJobs, setIndexJobs, setSearchInspections, recordCrawl,
+  getIndexJobs, setIndexJobs, setSearchInspections, setSearchPerformance, recordCrawl,
   getPublishedPages, getPageBySlug, getPageById, getAllPages, getPlannedPages, claimPlannedPages, renewPageClaim, releasePageClaim, retryTimeAfterAttempts, repairExistingPageCategories, recoverExpiredWritingPages, repairPublishedContentQuality, insertPage, updatePage, deletePage,
   enrichPage, getStats,
   recordAnalytics, getAnalyticsSummary, saveRecords,

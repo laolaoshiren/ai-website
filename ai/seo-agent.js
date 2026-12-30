@@ -5,6 +5,7 @@ const { assertAIAgentEnabled, getAIAgentRuntimeEpoch } = require('./agent-contro
 const { getPublicationCatalog } = require('../utils/publication');
 const { drainIndexQueue } = require('../utils/search-engine-submit');
 const { inspectSite } = require('../utils/search-console');
+const { collectPerformance } = require('../utils/search-feedback');
 
 async function updateSEO() {
   const epoch = getAIAgentRuntimeEpoch();
@@ -13,8 +14,10 @@ async function updateSEO() {
   assertAIAgentEnabled({ epoch });
   const inspection = await inspectSite();
   assertAIAgentEnabled({ epoch });
+  const performance = await collectPerformance();
+  assertAIAgentEnabled({ epoch });
   const { summary } = getPublicationCatalog();
-  return { pages: summary.eligible, blocked: summary.blocked, inspection };
+  return { pages: summary.eligible, blocked: summary.blocked, inspection, performance };
 }
 
 module.exports = { updateSEO };

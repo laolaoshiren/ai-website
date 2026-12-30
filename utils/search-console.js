@@ -87,4 +87,4 @@ async function inspectSite(options = {}) {
   }
 }
 
-module.exports = { inspectSite, searchConsoleConfig };
+module.exports = { inspectSite, searchConsoleConfig, createClient };

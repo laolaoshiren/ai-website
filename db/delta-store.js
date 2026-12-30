@@ -3,7 +3,7 @@
 const fs = require('node:fs');
 const { randomUUID } = require('node:crypto');
 
-const REPLACE = new Set(['agent_status', 'crawl_stats', 'search_inspections', 'index_jobs', 'schedule']);
+const REPLACE = new Set(['agent_status', 'crawl_stats', 'search_inspections', 'index_jobs', 'schedule', 'search_performance']);
 const ROWS = new Set(['pages', 'agent_logs', 'analytics']);
 const COLLECTIONS = { research: 1200 };
 
@@ -34,7 +34,7 @@ function apply(data, change) {
     return;
   }
   if (REPLACE.has(table)) {
-    if (table === 'agent_status' ? !value || typeof value !== 'object' || Array.isArray(value)
+    if (['agent_status', 'search_performance'].includes(table) ? !value || typeof value !== 'object' || Array.isArray(value)
       : !Array.isArray(value) || value.some(row => !row || typeof row !== 'object')) {
       throw new Error('增量记录结构异常');
     }

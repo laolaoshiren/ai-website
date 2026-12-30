@@ -19,6 +19,24 @@
     <div class="metric-tile"><span>爬虫请求</span><strong><%= r.crawlerHits %></strong><small>近 30 天 · 含站点地图</small></div>
     <div class="metric-tile"><span>Google 已收录样本</span><strong><%= r.inspected ? r.indexed + ' / ' + r.inspected : '未核验' %></strong><small><%= r.inspected ? '各网址最近一次检查结果' : '需要 Search Console 授权' %></small></div>
   </div>
+  <section class="admin-panel" id="performance">
+    <h2>Google 搜索表现</h2>
+    <% const perf = r.performance; if (perf?.available) { %>
+      <p class="text-muted"><%= perf.startDate %> 至 <%= perf.endDate %> · Search Console 返回的公开文章样本，按太平洋日期统计。<%= perf.stale ? '数据已过期，暂停用于选题。' : '' %></p>
+      <p><strong><%= perf.impressions.toLocaleString() %></strong> 次展现　<strong><%= perf.clicks.toLocaleString() %></strong> 次点击　覆盖 <%= perf.rows.length %> 篇</p>
+      <% if (perf.opportunities.length) { %>
+        <p class="text-muted">以下页面已有展现，优先补足读者未得到的答案。查询词仅列有足够样本的代表词。</p>
+        <table class="admin-table"><thead><tr><th>更新候选</th><th>查询词</th><th>展现</th><th>点击率</th><th>平均排名</th></tr></thead>
+          <tbody><% perf.opportunities.slice(0, 8).forEach(row => { %><tr>
+            <td><a href="/admin/articles/<%= row.id %>/edit"><%= row.title %></a></td><td><%= row.query || '—' %></td>
+            <td><%= row.impressions %></td><td><%= (row.ctr * 100).toFixed(1) %>%</td><td><%= row.position.toFixed(1) %></td>
+          </tr><% }) %></tbody>
+        </table>
+      <% } else if (!perf.stale) { %><p class="text-muted">当前样本中没有需要优先更新的页面。</p><% } %>
+    <% } else { %>
+      <p class="text-muted"><%= r.google.enabled ? '等待首次成功获取搜索表现。' : '尚未连接匹配的 Search Console 资源。' %> 暂按站内资料与阅读记录规划。</p>
+    <% } %>
+  </section>
   <section class="admin-panel">
     <h2>抓取记录</h2>
     <p class="text-muted"><%= r.origin || '未配置公开域名' %> · 只统计到达本站的请求，按爬虫自报标识汇总，未验证身份。</p>
