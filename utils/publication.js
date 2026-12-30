@@ -3,7 +3,9 @@
  * 所有入口共享全站去重结果，避免栏目局部判断与文章页、站点地图不一致。
  */
 const { createHash } = require('node:crypto');
-const { evaluateArticleIndexability, normalizeTitle, articleText } = require('./seo');
+const { evaluateArticleIndexability, normalizeTitle, articleText, sourceSignals } = require('./seo');
+const { auditEvidence, savedSources, evidenceSignature } = require('./evidence');
+const { normalizeSource } = require('../ai/research');
 
 const REASONS = {
   weak_slug: '网址格式异常', weak_title: '标题信息不足', thin_content: '正文过短',
@@ -11,6 +13,9 @@ const REASONS = {
   duplicate_title: '与其他文章重名', duplicate_slug: '网址重复', invalid_category: '栏目无效',
   style_blocked: '写作质检未通过', duplicate_body: '正文与已发布文章重复',
   missing_news_source: '时效性报道缺少可核对的资料',
+  unsupported_claim: '关键陈述缺少对应的来源片段',
+  evidence_changed: '正文或资料已变更，需要重新核对',
+  unknown_reference: '正文引用了采集清单外的资料',
 };
 
 function bodyFingerprint(page) {
@@ -20,21 +25,17 @@ function bodyFingerprint(page) {
 function collectArticleSources(items = []) {
   const sources = new Map();
   for (const item of items) {
-    let url;
-    try { url = new URL(item.url); } catch { continue; }
-    if (!/^https?:$/.test(url.protocol) || url.username || url.password) continue;
-    url.hash = '';
-    if (sources.has(url.href)) continue;
-    sources.set(url.href, {
-      title: String(item.title || url.hostname).slice(0, 240),
-      url: url.href, source: String(item.source || ''), date: String(item.date || '').slice(0, 80),
-    });
+    const source = normalizeSource(item);
+    if (!source || sources.has(source.url)) continue;
+    if (!source.snippet) delete source.snippet;
+    if (Number.isFinite(item.fetched)) source.fetched = item.fetched;
+    sources.set(source.url, source);
     if (sources.size === 8) break;
   }
   return [...sources.values()];
 }
 
-function checkPublication(page, { generated = false, sources = [] } = {}) {
+function checkPublication(page, { generated = false, sources = savedSources(page) } = {}) {
   const catalog = getPublicationCatalog();
   const config = require('../config').getConfig();
   const { reasons } = evaluateArticleIndexability({ ...page, status: 'published' }, {
@@ -43,8 +44,17 @@ function checkPublication(page, { generated = false, sources = [] } = {}) {
   const owner = catalog.bodyOwners.get(bodyFingerprint(page));
   if (owner && owner !== page.id) reasons.push('duplicate_body');
   const timeSensitive = /今日|今天|昨日|刚刚|本周|本月|最新|宣布|发布|上线|降价|涨价|融资|财报|收购|\d+\s*(?:[%％]|亿元|万美元)/;
-  if (generated && !sources.length && timeSensitive.test([page.title, page.summary, articleText(page)].join(' '))) {
-    reasons.push('missing_news_source');
+  if (generated || page.fact_check || page.ai_model) {
+    const known = new Set(sources.map(item => normalizeSource(item)?.url).filter(Boolean));
+    const foreign = sourceSignals({ content_html: page.content_html }).links.some(url => {
+      try { if (new URL(url).origin === new URL(config.site_url).origin) return false; } catch {}
+      return !known.has(normalizeSource({ url, title: 'link' })?.url);
+    });
+    if (foreign) reasons.push('unknown_reference');
+    if (!sources.some(item => normalizeSource(item)?.snippet) && timeSensitive.test([page.title, page.summary, articleText(page)].join(' '))) {
+      reasons.push('missing_news_source');
+    }
+    if (auditEvidence(page, sources).status === 'unsupported') reasons.push('unsupported_claim');
   }
   return reasons;
 }
@@ -68,6 +78,8 @@ function buildPublicationCatalog(pages, config) {
   // 按发布时间倒序遍历。只有先通过质量检查的文章才有权占用标题。
   for (const page of pages) {
     const assessment = evaluateArticleIndexability(page, { config, duplicateTitleMap: titleOwners });
+    if (page.fact_check?.status === 'unsupported') assessment.reasons.push('unsupported_claim');
+    else if (page.fact_check && page.fact_check.signature !== evidenceSignature(page)) assessment.reasons.push('evidence_changed');
     if (bySlug.has(page.slug)) assessment.reasons.push('duplicate_slug');
     if (!page.category_id || !page.category_slug) assessment.reasons.push('invalid_category');
     assessment.indexable = assessment.reasons.length === 0;

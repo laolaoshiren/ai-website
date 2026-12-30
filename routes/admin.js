@@ -14,6 +14,7 @@ const { AGENT_ROLES, AGENT_ROLE_NAMES, buildAgentStatuses } = require('./agent-s
 const { enrichAgentLogsAI } = require('./agent-log-ai');
 const { buildActivityBrief, buildWeeklyActivity } = require('./admin-activity-brief');
 const { checkPublication, getPublicationCatalog, REASONS } = require('../utils/publication');
+const { auditEvidence } = require('../utils/evidence');
 const { validateCategoryInput } = require('../ai/category-policy');
 const { listFrontendThemes, resolveFrontendTheme, isValidFrontendTheme } = require('./frontend-theme');
 const { BACKUP_SECTIONS, buildBackupZip, inspectBackupInput, normalizeSections, restoreBackup } = require('../utils/admin-backup');
@@ -1036,6 +1037,7 @@ router.post('/articles/save', requireCsrf, (req, res) => {
   let pageId = id ? parseInt(id) : null;
   const before = id ? db.getPageById(pageId) : null;
   if (id && !before) return res.redirect('/admin/articles?error=' + encodeURIComponent('文章不存在'));
+  if (before?.fact_check || before?.ai_model) pageData.fact_check = auditEvidence({ ...before, ...pageData });
   if (status === 'published') {
     const candidate = { ...before, ...pageData };
     if (candidate.style_status === 'blocked' && before.content_md !== content_md) {
@@ -1075,6 +1077,7 @@ router.post('/articles/:id/status', requireCsrf, (req, res) => {
   }
   const updates = { status, published_at: null };
   if (status === 'published') {
+    if (article.fact_check || article.ai_model) updates.fact_check = auditEvidence(article);
     const error = publicationError(article);
     if (error) return res.redirect('/admin/articles?error=' + encodeURIComponent(error));
     updates.published_at = article.published_at || new Date().toLocaleString('sv-SE', { timeZone: 'Asia/Shanghai' }).replace('T', ' ');
@@ -1113,6 +1116,7 @@ router.post('/articles/:id/polish', requireCsrf, async (req, res) => {
         throw new Error('文章已变更，保留当前版本');
       }
       const changes = { title: data.title || article.title, summary: data.summary || article.summary, content_md: data.content_md || article.content_md, content_html: DOMPurify.sanitize(marked(data.content_md || article.content_md)), seo_title: data.seo_title || article.seo_title, seo_description: data.seo_description || article.seo_description };
+      changes.fact_check = auditEvidence({ ...article, ...changes });
       if (article.status === 'published') {
         const error = publicationError({ ...article, ...changes });
         if (error) throw new Error(error);

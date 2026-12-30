@@ -10,7 +10,9 @@
       const address = new URL(source);
       if (!['https:', 'http:'].includes(address.protocol) || address.username || address.password) continue;
       const item = details.find(row => row && row.url === source);
-      sourceItems.push({ href: address.href, domain: address.hostname.replace(/^www\./,''), title: item && item.title && item.title !== source ? item.title : '' });
+      const matches = article.fact_check?.status === 'matched' ? (article.fact_check.matches || []).filter(match => match.url === source) : [];
+      sourceItems.push({ href: address.href, domain: address.hostname.replace(/^www\./,''), matches, date: item?.date,
+        title: item && item.title && item.title !== source ? item.title : '' });
     } catch {}
   }
 %>
@@ -21,7 +23,17 @@
       <li><a href="<%= item.href %>" target="_blank" rel="noopener noreferrer">
         <% if (item.title) { %><span><%= item.title %></span><% } %>
         <span class="source-domain"><%= item.domain %> ↗</span>
-      </a></li>
+      </a>
+        <% if (item.date) { %><small><%= item.date %></small><% } %>
+        <% if (item.matches.length) { %>
+          <details class="evidence-notes"><summary>对照片段 · <%= item.matches.length %></summary>
+            <% for (const row of item.matches) { %>
+              <p><strong><%= row.claim %></strong> <%= row.passage %></p>
+            <% } %>
+            <small>片段来自采集摘要，完整语境请查看原文。</small>
+          </details>
+        <% } %>
+      </li>
     <% }) %></ol>
   </section>
 <% } %>
