@@ -15,6 +15,7 @@ const { enrichAgentLogsAI } = require('./agent-log-ai');
 const { buildActivityBrief, buildWeeklyActivity } = require('./admin-activity-brief');
 const { checkPublication, getPublicationCatalog, REASONS } = require('../utils/publication');
 const { auditEvidence } = require('../utils/evidence');
+const { historyFor, versionOf, restoreRevision } = require('../utils/revisions');
 const { validateCategoryInput } = require('../ai/category-policy');
 const { listFrontendThemes, resolveFrontendTheme, isValidFrontendTheme } = require('./frontend-theme');
 const { BACKUP_SECTIONS, buildBackupZip, inspectBackupInput, normalizeSections, restoreBackup } = require('../utils/admin-backup');
@@ -1003,7 +1004,18 @@ router.get('/articles/:id/edit', (req, res) => {
   const article = db.getPageById(parseInt(req.params.id));
   if (!article) return res.redirect('/admin/articles?error=' + encodeURIComponent('文章不存在'));
   const categories = db.getCategories();
-  res.render('admin/article-edit', { title: '编辑文章', article, categories, csrfToken: req.session?.csrf || '', success: req.query.success, error: req.query.error });
+  res.render('admin/article-edit', { title: '编辑文章', article, categories, history: historyFor(article.id),
+    baseVersion: versionOf(article), csrfToken: req.session?.csrf || '', success: req.query.success, error: req.query.error });
+});
+
+router.post('/articles/:id/restore', requireCsrf, (req, res) => {
+  const id = Number(req.params.id);
+  try {
+    restoreRevision(id, req.body.revision, req.body.base_version);
+    res.redirect('/admin/articles/' + id + '/edit?success=' + encodeURIComponent('已恢复版本，原稿已存入历史'));
+  } catch (error) {
+    res.redirect('/admin/articles/' + id + '/edit?error=' + encodeURIComponent(error.message));
+  }
 });
 
 router.post('/articles/save', requireCsrf, (req, res) => {
@@ -1037,6 +1049,14 @@ router.post('/articles/save', requireCsrf, (req, res) => {
   let pageId = id ? parseInt(id) : null;
   const before = id ? db.getPageById(pageId) : null;
   if (id && !before) return res.redirect('/admin/articles?error=' + encodeURIComponent('文章不存在'));
+  if (before && req.body.base_version && req.body.base_version !== versionOf(before)) {
+    const error = '文章已变更，未覆盖新版本。请先保留下方编辑内容，再重新打开文章。';
+    if (req.get('accept') === 'application/json') return res.status(409).json({ error });
+    return res.status(409).render('admin/article-edit', {
+      title: '编辑文章', article: { ...before, ...pageData }, categories: db.getCategories(), success: null,
+      baseVersion: req.body.base_version, error, csrfToken: req.session.csrf,
+    });
+  }
   if (before?.fact_check || before?.ai_model) pageData.fact_check = auditEvidence({ ...before, ...pageData });
   if (status === 'published') {
     const candidate = { ...before, ...pageData };
@@ -1053,7 +1073,7 @@ router.post('/articles/save', requireCsrf, (req, res) => {
       if (req.get('accept') === 'application/json') return res.status(422).json({ error });
       return res.status(422).render('admin/article-edit', {
         title: id ? '编辑文章' : '新建文章', article: candidate, categories: db.getCategories(),
-        success: null, error, csrfToken: req.session.csrf,
+        success: null, error, baseVersion: before && versionOf(before), csrfToken: req.session.csrf,
       });
     }
   }
@@ -1121,7 +1141,7 @@ router.post('/articles/:id/polish', requireCsrf, async (req, res) => {
         const error = publicationError({ ...article, ...changes });
         if (error) throw new Error(error);
       }
-      db.updatePage(article.id, changes);
+      db.updatePage(article.id, changes, { reason: 'AI 润色' });
       if (article.status === 'published') require('../utils/search-engine-submit').queueArticleIndexSubmission(db.getPageById(article.id));
       db.logAgent('polisher', '润色文章', 'success', `完成: ${article.title}`);
     });

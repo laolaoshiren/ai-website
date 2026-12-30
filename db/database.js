@@ -153,6 +153,7 @@ const DEFAULT_DATA = {
   // 分析数据
   analytics: [],
   research: [],
+  revisions: [],
   index_jobs: [],
   crawl_stats: [],
   search_inspections: [],
@@ -865,7 +866,7 @@ function insertPage(page) {
       featured: page.featured || 0, view_count: 0,
       seo_title: page.seo_title || null, seo_description: page.seo_description || null,
       seo_keywords: page.seo_keywords || null, schema_json: page.schema_json || null,
-      source_urls: page.source_urls || null,
+      source_urls: page.source_urls || null, fact_check: page.fact_check || null,
       published_at: page.published_at || null, created_at: nowStr, updated_at: nowStr,
     });
     contentChanged(contentDb().pages.at(-1));
@@ -873,10 +874,11 @@ function insertPage(page) {
   });
 }
 
-function updatePage(id, updates) {
+function updatePage(id, updates, { reason } = {}) {
   return withLock(() => {
     const page = contentDb().pages.find(p => p.id === id);
     if (page) {
+      if (!replacement.getStore()) require('../utils/revisions').captureRevision(page, updates, reason);
       if (page.status === 'writing' && updates.status && updates.status !== 'writing') clearPageClaim(page);
       if ('slug' in updates && !String(updates.slug || '').trim()) updates = { ...updates, slug: page.slug };
       Object.assign(page, updates);
@@ -890,6 +892,7 @@ function updatePage(id, updates) {
 function deletePage(id) {
   return withLock(() => {
     contentDb().pages = contentDb().pages.filter(p => p.id !== id);
+    if (!replacement.getStore()) data.revisions = data.revisions.filter(row => row.articleId !== id);
     contentChanged();
   });
 }
@@ -1039,7 +1042,7 @@ async function replaceContent(build, beforeCommit = () => {}) {
     const snapshot = {
       ...live,
       pages: structuredClone(draft.pages), categories: structuredClone(draft.categories),
-      analytics: [], research: [], template_history: [], index_jobs: [], crawl_stats: [], search_inspections: [], search_performance: {},
+      analytics: [], research: [], revisions: [], template_history: [], index_jobs: [], crawl_stats: [], search_inspections: [], search_performance: {},
       settings: { ...live.settings, last_strategy_notes: draft.strategy },
       _counters: { ...live._counters, categories: draft._counters.categories, pages: draft._counters.pages,
         analytics: 0, template_history: 0 },

@@ -5,7 +5,7 @@ const { randomUUID } = require('node:crypto');
 
 const REPLACE = new Set(['agent_status', 'crawl_stats', 'search_inspections', 'index_jobs', 'schedule', 'search_performance']);
 const ROWS = new Set(['pages', 'agent_logs', 'analytics']);
-const COLLECTIONS = { research: 1200 };
+const COLLECTIONS = { research: 1200, revisions: 300 };
 
 // 新记录排在前面。仅将本次新增或更新的条目写入增量日志。
 function mergeRecords(data, table, rows) {
@@ -13,6 +13,14 @@ function mergeRecords(data, table, rows) {
       rows.some(row => typeof row?.key !== 'string' || !row.key)) throw new Error('运营数据记录无效');
   const incoming = new Map(rows.map(row => [row.key, row]));
   data[table] = [...incoming.values(), ...data[table].filter(row => !incoming.has(row.key))].slice(0, COLLECTIONS[table]);
+  if (table === 'revisions') {
+    const counts = new Map();
+    data.revisions = data.revisions.filter(row => {
+      const n = (counts.get(row.articleId) || 0) + 1;
+      counts.set(row.articleId, n);
+      return n <= 3;
+    });
+  }
 }
 const PROVIDER_STATE = new Set([
   'last_success_at', 'last_error_type', 'last_error', 'last_error_at', 'last_model',
