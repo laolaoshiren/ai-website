@@ -6,7 +6,7 @@ const { getWriterPrompt } = require('./prompts');
 const { checkPublication, collectArticleSources, REASONS, getPublicationCatalog } = require('../utils/publication');
 const { marked } = require('marked');
 const { createDOMPurify } = require('./utils');
-const { searchWeb } = require('./search');
+const { research } = require('./research');
 const { humanizeArticleDraft } = require('./humanized-writing');
 const { withAgentLogContext } = require('./agent-log-context');
 const {
@@ -187,14 +187,15 @@ async function generateArticle(page) {
   try {
     const searchQuery = page.title + ' ' + (keywords.slice(0, 2).join(' '));
     logAgent('writer', '搜索资讯', 'running', `搜索: ${searchQuery}`);
-    searchResults = await searchWeb(searchQuery, 5);
+    const materials = await research({ query: searchQuery, refresh: /unsupported_claim|missing_news_source/.test(page.last_error || '') });
+    searchResults = materials.items;
     assertAIAgentEnabled({ epoch: operationEpoch });
     if (!searchResults.length && keywords.length) {
-      searchResults = await searchWeb(keywords.slice(0, 2).join(' '), 5);
+      searchResults = (await research({ query: keywords.slice(0, 2).join(' ') })).items;
       assertAIAgentEnabled({ epoch: operationEpoch });
     }
     if (searchResults.length > 0) {
-      logAgent('writer', '搜索资讯', 'success', `找到 ${searchResults.length} 条相关资讯`);
+      logAgent('writer', '搜索资讯', 'success', `找到 ${searchResults.length} 条相关资讯，首轮复用 ${materials.reused} 条`);
     } else {
       logAgent('writer', '搜索资讯', 'failed', '未检索到资料，限制时效性报道发布');
     }

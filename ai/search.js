@@ -408,6 +408,7 @@ async function searchTavily(query, maxResults = 5, options = {}) {
         title: r.title || '',
         url: r.url || '',
         snippet: (r.content || '').slice(0, 300),
+        date: r.published_date || '',
         source: 'tavily',
       }));
     } catch (err) {
