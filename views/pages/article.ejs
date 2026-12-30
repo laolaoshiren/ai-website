@@ -1,6 +1,7 @@
 <%- include('../partials/reader-top') %>
 <%
   const cover = article.image_review_status === 'pass' && article.cover_image;
+  const clauses = String(article.title).split(/(?<=[，！？：；])(?=.)/u);
   const tags = (article.seo_keywords || '').split(/[,，、]/).map(k => k.trim()).filter(Boolean).slice(0, 6);
   const extra = typeof relatedArticles !== 'undefined' ? relatedArticles : [];
   const pathItems = (typeof topicPath !== 'undefined' ? topicPath : []).filter(item => !extra.some(a => a.slug === item.slug));
@@ -15,19 +16,19 @@
   <article class="reading-layout">
     <div class="reading-column">
       <header class="story-head">
-        <h1><%= article.title %></h1>
-        <div class="byline"><a href="/author/ai-editorial-team">AI 编辑部</a><time datetime="<%= String(article.published_at || '').replace(' ', 'T') %>"><%= article.published_at || '' %></time>
+        <h1><% for (const part of clauses) { %><span class="headline-phrase"><%= part %></span><% } %></h1>
+        <div class="byline"><a href="/author/ai-editorial-team">AI 编辑部</a><span>AI 生成</span><time datetime="<%= String(article.published_at || '').replace(' ', 'T') %>"><%= article.published_at || '' %></time>
           <% if (typeof readTime !== 'undefined') { %><span>约 <%= readTime %> 分钟</span><% } %>
         </div>
-        <div class="article-controls">
-          <span>AI 生成</span>
-          <% if (typeof articleSources !== 'undefined' && articleSources?.length) { %><a href="#sources"><%= articleSources.length %> 条参考来源</a><% } %>
-          <%- include('../partials/reader-tools') %>
-        </div>
       </header>
-      <div class="article-folds">
-        <% if (article.summary) { %><details name="article-folds" class="summary-box"><summary>文章摘要</summary><p><%= article.summary %></p></details><% } %>
-        <details name="article-folds" class="compact-toc" data-toc-compact hidden><summary>文章目录</summary><nav aria-label="文章目录" data-toc></nav></details>
+      <% if (article.revised_at && Number.isFinite(Date.parse(article.revised_at))) { %>
+        <p class="revision-line"><time datetime="<%= article.revised_at %>"><%= new Date(article.revised_at).toLocaleDateString('sv-SE', { timeZone: 'Asia/Shanghai' }) %></time> 更新 · <%= article.revision_note || '修订正文' %></p>
+      <% } %>
+      <div class="article-controls">
+        <% if (article.summary) { %><details name="article-folds" class="summary-box"><summary>摘要</summary><p><%= article.summary %></p></details><% } %>
+        <details name="article-folds" class="compact-toc" data-toc-compact hidden><summary>目录</summary><nav aria-label="文章目录" data-toc></nav></details>
+        <% if (typeof articleSources !== 'undefined' && articleSources?.length) { %><a href="#sources"><%= articleSources.length %> 条来源</a><% } %>
+        <%- include('../partials/reader-tools') %>
       </div>
       <div class="prose" data-article-body><%- article.content_html || '' %></div>
       <% if (tags.length) { %>

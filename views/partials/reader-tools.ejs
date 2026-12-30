@@ -1,4 +1,7 @@
 <div class="reading-tools" data-reader-tools>
+  <% if (typeof activeFrontendTheme === 'undefined' || ['lumen-flow','builtin-default'].includes(activeFrontendTheme.id)) { %>
+    <button type="button" class="icon-button" data-focus-reading title="专注阅读" aria-label="专注阅读" aria-pressed="false"><%- include('icon',{name:'focus'}) %></button>
+  <% } %>
   <div class="type-actions" role="group" aria-label="阅读字号">
     <button data-text-scale="-1" aria-label="减小字号">A−</button><button data-text-scale="1" aria-label="放大字号">A+</button>
   </div>
