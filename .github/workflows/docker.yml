@@ -89,7 +89,32 @@ jobs:
               assert.equal(health.storage.recovered, true);
               assert.equal(health.agent.enabled, false);
             '
-          docker exec "$container" curl -fsS --max-time 5 http://127.0.0.1:3000/ -o /dev/null
+          docker exec "$container" node -e '
+            const assert = require("node:assert/strict");
+            const fs = require("node:fs");
+            const { setTimeout: delay } = require("node:timers/promises");
+            const { DatabaseSync } = require("node:sqlite");
+            (async () => {
+              const base = "http://127.0.0.1:3000";
+              const home = await fetch(base, { headers: { "Accept-Encoding": "gzip", "User-Agent": "Googlebot" } });
+              assert.equal(home.status, 200);
+              assert.equal(home.headers.get("content-encoding"), "gzip");
+              assert.match(await home.text(), /id="main-content"/);
+              const preview = await fetch(base + "/?preview_theme=lumen-flow");
+              assert.match(await preview.text(), /noindex, follow/);
+              const repeat = await fetch(base);
+              assert.doesNotMatch(await repeat.text(), /noindex, follow/);
+              const delta = "/app/data/db.json.delta.sqlite";
+              for (let i = 0; i < 40 && !fs.existsSync(delta); i++) await delay(100);
+              assert.ok(fs.existsSync(delta), "expected a SQLite delta for the crawl");
+              const sql = new DatabaseSync(delta, { readOnly: true });
+              try {
+                assert.equal(sql.prepare("PRAGMA quick_check").get().quick_check, "ok");
+                const rows = sql.prepare("SELECT payload FROM batches ORDER BY seq").all();
+                assert.ok(rows.some(row => JSON.parse(row.payload).some(change => change.table === "crawl_stats")));
+              } finally { sql.close(); }
+            })().catch(error => { console.error(error.message); process.exitCode = 1; });
+          '
           docker exec "$container" node -e '
             const fs = require("node:fs");
             const assert = require("node:assert/strict");
