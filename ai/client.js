@@ -2,7 +2,6 @@
  * AI 通用客户端 v3 - 多提供商、负载均衡、故障自动恢复
  */
 const { getConfiguredAIProviders, incrementProviderUsage, getAIProviders, updateAIProvider, getSetting, updateAgentLogMeta } = require('../db/database');
-const { executeTool, getToolDefinitions } = require('./tools');
 const { shouldUseMoA, runMoA } = require('./moa');
 const { selectReviewerModel, normalizeManualRankings } = require('./model-intelligence');
 const { getAgentLogContext } = require('./agent-log-context');
@@ -331,7 +330,6 @@ function buildChatCompletionBody(provider, model, messages, options = {}, profil
     body[requestConfig.tokenField || 'max_tokens'] = requestedTokens;
   }
   if (options.jsonMode) body.response_format = { type: 'json_object' };
-  if (options.useTools) body.tools = getToolDefinitions();
   return body;
 }
 
@@ -1030,9 +1028,8 @@ async function callProvider(provider, messages, options = {}) {
     assertAIAgentEnabled({ epoch: operationEpoch });
     const content = data.choices?.[0]?.message?.content || '';
     const tokensUsed = data.usage?.total_tokens || 0;
-    const toolCalls = data.choices?.[0]?.message?.tool_calls || null;
 
-    return { content, model: data.model || model, tokensUsed, provider: provider.name, providerId: provider.id, toolCalls };
+    return { content, model: data.model || model, tokensUsed, provider: provider.name, providerId: provider.id };
   } catch (err) {
     try { assertAIAgentEnabled({ epoch: operationEpoch }); } catch (controlErr) { throw controlErr; }
     throw attachAIErrorMeta(err, provider, model);
@@ -1045,61 +1042,6 @@ function applyMoAFallbackMarker(result = {}, err) {
     moaFallback: true,
     moaError: String(err?.message || err || ''),
   };
-}
-
-/**
- * 带工具调用的 AI 对话（自动执行工具并循环）
- */
-async function callAIWithTools(messages, options = {}, maxRounds = 3) {
-  const operationEpoch = getAIAgentRuntimeEpoch();
-  assertAIAgentEnabled({ epoch: operationEpoch });
-  const allMessages = [...messages];
-  let totalTokens = 0;
-  let provider = '';
-
-  for (let round = 0; round < maxRounds; round++) {
-    assertAIAgentEnabled({ epoch: operationEpoch });
-    const result = await callAI(allMessages, { ...options, useTools: true });
-    assertAIAgentEnabled({ epoch: operationEpoch });
-    totalTokens += result.tokensUsed;
-    provider = result.provider;
-
-    // 如果没有工具调用，直接返回
-    if (!result.toolCalls || result.toolCalls.length === 0) {
-      return { content: result.content, tokensUsed: totalTokens, provider, rounds: round + 1 };
-    }
-
-    // 执行工具调用
-    allMessages.push({ role: 'assistant', content: result.content || null, tool_calls: result.toolCalls });
-
-    for (const toolCall of result.toolCalls) {
-      const fnName = toolCall.function.name;
-      let args;
-      try { args = JSON.parse(toolCall.function.arguments); } catch { args = {}; }
-
-      console.log(`  🔧 调用工具: ${fnName}(${JSON.stringify(args).slice(0, 60)})`);
-      let toolResult;
-      try {
-        toolResult = await executeTool(fnName, args);
-      } catch (e) {
-        if (isAIAgentDisabledError(e)) throw e;
-        toolResult = { error: e.message };
-      }
-      assertAIAgentEnabled({ epoch: operationEpoch });
-
-      allMessages.push({
-        role: 'tool',
-        tool_call_id: toolCall.id,
-        content: JSON.stringify(toolResult).slice(0, 4000),
-      });
-    }
-  }
-
-  // 最后一轮不带工具
-  assertAIAgentEnabled({ epoch: operationEpoch });
-  const finalResult = await callAI(allMessages, { ...options, useTools: false });
-  assertAIAgentEnabled({ epoch: operationEpoch });
-  return { content: finalResult.content, tokensUsed: totalTokens + finalResult.tokensUsed, provider, rounds: maxRounds };
 }
 
 /**
@@ -1249,4 +1191,4 @@ async function testConnection(provider) {
   } catch (err) { return { success: false, error: err.message }; }
 }
 
-module.exports = { callAI, callProvider, callAIWithTools, callAIForJSON, parseJSON, testConnection, getOutageStatus, setRecoveryCallback, stopRecovery, DEFAULT_AI_TIMEOUT_MS, DEFAULT_VISION_CAPABILITY_TTL_MS, VISION_PROBE_VERSION, rankAIProviders, routeReviewProviders, classifyProviderError, chooseProviderCredential, parseAIProviderKeys, parseAIProviderModels, testProviderVisionCapabilities, visionCapableProviderCandidates, ensureVisionProviderCapabilities, shouldFallbackFromMoAParseError, applyMoAFallbackMarker, markProviderFailure, markProviderSuccess, buildChatCompletionBody };
+module.exports = { callAI, callProvider, callAIForJSON, parseJSON, testConnection, getOutageStatus, setRecoveryCallback, stopRecovery, DEFAULT_AI_TIMEOUT_MS, DEFAULT_VISION_CAPABILITY_TTL_MS, VISION_PROBE_VERSION, rankAIProviders, routeReviewProviders, classifyProviderError, chooseProviderCredential, parseAIProviderKeys, parseAIProviderModels, testProviderVisionCapabilities, visionCapableProviderCandidates, ensureVisionProviderCapabilities, shouldFallbackFromMoAParseError, applyMoAFallbackMarker, markProviderFailure, markProviderSuccess, buildChatCompletionBody };

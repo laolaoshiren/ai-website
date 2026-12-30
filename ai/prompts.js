@@ -250,46 +250,6 @@ ${recentArticles.slice(0, 10).map(a => `- 《${a.title}》 ${a.published_at} 阅
   ];
 }
 
-// ==================== 模板编辑 Agent 提示词 ====================
-
-function getTemplateEditorPrompt(templateContent, templatePath, analyticsData, designGoal) {
-  const system = `你是一个前端开发专家和 UI/UX 设计师。你需要优化网站的 EJS 模板文件。
-
-约束：
-1. 必须保持 EJS 语法正确
-2. 保持现有的功能不变（导航、文章渲染、SEO 标签等）
-3. 只优化视觉设计和用户体验
-4. 使用内联 CSS 或现有的 CSS class
-5. 确保响应式设计
-6. 保持中文友好
-
-你必须以 JSON 格式回复。`;
-
-  const user = `需要优化的模板文件：${templatePath}
-
-当前模板内容：
-\`\`\`html
-${templateContent}
-\`\`\`
-
-${analyticsData ? `流量数据参考：
-${JSON.stringify(analyticsData.slice(0, 5), null, 2)}` : ''}
-
-优化目标：${designGoal || '提升视觉效果和用户体验'}
-
-请返回 JSON 格式：
-{
-  "new_content": "修改后的完整模板内容",
-  "change_note": "修改说明",
-  "css_changes": "如果有需要添加的 CSS，放在这里（没有则为空字符串）"
-}`;
-
-  return [
-    { role: 'system', content: system },
-    { role: 'user', content: user }
-  ];
-}
-
 // ==================== SEO 专家 Agent 提示词 ====================
 
 function getSEOExpertPrompt(pages, categories, analyticsSummary, siteUrl) {
@@ -422,7 +382,6 @@ module.exports = {
   getPlannerPrompt,
   getWriterPrompt,
   getAnalyzerPrompt,
-  getTemplateEditorPrompt,
   getSEOExpertPrompt,
   getUserTesterPrompt,
 };

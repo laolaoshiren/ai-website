@@ -1,5 +1,5 @@
 /**
- * 写作 Agent - 带工具调用的高质量内容生成
+ * 写作 Agent - 资料检索、写作、质检和发布
  */
 const { callAIForJSON } = require('./client');
 const { getWriterPrompt } = require('./prompts');

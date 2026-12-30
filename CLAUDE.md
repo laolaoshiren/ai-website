@@ -20,8 +20,8 @@ npm run dev        # 开发模式，文件变更自动重启 (node --watch serve
 ## Architecture
 
 ### Tech Stack
-- **Runtime:** Node.js ≥ 18, Express 4.x, EJS 模板引擎
-- **Database:** 自定义 JSON 文件数据库 (`data/db.json`)，内存中操作，定时持久化
+- **Runtime:** Node.js 版本要求见 package.json 的 engines, Express 4.x, EJS 模板引擎
+- **Database:** 内存数据、JSON 双快照和 SQLite 增量日志，备份说明见 README.md
 - **AI:** OpenAI 兼容 API，支持多提供商负载均衡（DeepSeek、Qwen、Moonshot、OpenRouter、OpenAI 等）
 - **Content:** Markdown (marked) → DOMPurify + jsdom 净化 → HTML
 
@@ -33,7 +33,7 @@ server.js (入口)
   └── /*        → routes/public.js  (首页、分类页、文章页、sitemap、RSS)
 ```
 
-模板渲染：`views/layouts/` (布局) → `views/pages/` (页面) → `views/partials/` (组件)；管理后台模板在 `views/admin/`。
+模板渲染：`views/pages/` 或 `views/themes/` 中的页面引用 `views/partials/` 组件；管理后台模板在 `views/admin/`。
 
 ### Multi-Agent System (`ai/` directory)
 
@@ -43,7 +43,7 @@ server.js (入口)
 |-------|------|------|
 | Site Manager | `scheduler/index.js` | 总协调、冷启动 |
 | Planner | `ai/planner.js` | 内容策略规划 |
-| News Collector | `ai/search.js` | RSS 新闻聚合 (36Kr, HackerNews, TechCrunch, TheVerge) |
+| News Collector | `ai/search.js` | 多个搜索引擎和 RSS 回退 |
 | Writer | `ai/writer.js` | 文章生成（含联网搜索） |
 | Reviewer | (内置于 scheduler) | 质量审核与发布 |
 | Editor | (内置于 scheduler) | 内容润色 |
@@ -51,14 +51,14 @@ server.js (入口)
 | User Tester | `ai/user-tester.js` | 用户体验评估 |
 | Analyzer | `ai/analyzer.js` | 流量数据分析 |
 | SEO Agent | `ai/seo-agent.js` | 技术 SEO 维护 |
-| Technician | `ai/template-editor.js` | 模板维护 |
+| Technician | `routes/theme-audit.js` | 检查各模板的实际渲染结果 |
 
 **自治循环：** 新闻采集 → 内容规划 → 文章写作 → 审核发布 → SEO 优化 → 数据分析 → 策略调整 → 重复
 
 ### Key Modules
 
 - **`ai/client.js`** — 多提供商 AI 客户端，round-robin 负载均衡，自动故障转移，使用量追踪
-- **`ai/tools.js`** — Agent 工具系统（网页搜索、网页抓取），类似 MCP 协议
+- **`ai/research.js`** — 跨任务复用带日期和来源的资料
 - **`ai/prompts.js`** — 所有 Agent 的 prompt 模板集中管理
 - **`config.js`** — 配置管理，带 5 秒 TTL 缓存，从数据库读取设置
 - **`db/database.js`** — JSON 文件数据库实现（CRUD 操作）
@@ -99,5 +99,5 @@ Cookie-based session，密码使用 SHA-256 哈希。管理后台所有路由通
 ## Concurrency Notes
 
 - `config.js` 使用内存缓存（5 秒 TTL），修改数据库后需调用 `refreshConfig()`
-- `database.js` 是单进程 JSON 文件数据库，无并发写入保护
+- `database.js` 通过单进程管理数据，JSON 快照和增量库使用同一个本地持久目录
 - 定时任务在 AI 循环启用时自动启动 (`ai_loop_enabled === '1'`)
