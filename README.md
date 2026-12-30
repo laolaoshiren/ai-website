@@ -77,6 +77,7 @@ Docker 一键安装会同时安装“后台网页更新执行器”。之后进�
 - IndexNow 通过共享入口通知参与的引擎。百度推送需配置站长平台提供的地址。已接收和等待密钥验证分开显示，限流或网络故障会按目的地退避重试，任务随数据库保存。AI 总开关关闭时不发请求，自动循环关闭时暂停后台补偿。
 - 可选的 Google 实际收录抽查使用 [Search Console URL Inspection API](https://developers.google.com/webmaster-tools/v1/urlInspection.index/inspect)。在 Google Cloud 启用 Search Console API，给服务账号授予对应站点的访问权限，将服务账号 JSON 放在项目外并只读挂载至容器。用 `GSC_SERVICE_ACCOUNT_FILE` 指定容器内文件路径，`GSC_PROPERTY` 填资源名，如 `https://example.com/` 或 `sc-domain:example.com`。默认只读。需要主动提交站点地图时才开 `GSC_SUBMIT_SITEMAP=1` 并授予相应权限。
 - SEO 任务每轮最多抽查 10 个网址，7 天内不重复检查同一网址。保留最近 300 条结果，比例只代表样本。未授权时其余功能正常，站内不会把推送计入实际收录。
+- 配置上述授权后，SEO 任务还会按太平洋日期读取截至 3 天前的 28 天 [Search Analytics](https://developers.google.com/webmaster-tools/v1/searchanalytics/query) 最终数据。网页、网页加查询词分别最多取 5,000 行，仅匹配当前域名可见文章。查询词只保留至少 8 次展现的短语用于选题参考。初始筛选阈值为页面展现至少 20 次、平均排名前 20、点击率低于 5%。超过 7 天的快照只展示，不参与决策。结果为接口返回的样本，不能代表全站流量。
 
 ### 🎨 前台模板系统
 

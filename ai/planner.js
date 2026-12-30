@@ -6,6 +6,7 @@ const { getPlannerPrompt } = require('./prompts');
 const { getCategories, getAllPages, upsertCategory, insertPage, getAnalyticsSummary, getSetting, getPageBySlug, getCategoryBySlug } = require('../db/database');
 const { slugify } = require('./utils');
 const { research } = require('./research');
+const { searchFeedback, rankPlans } = require('../utils/search-feedback');
 const { selectCategoriesForPlanning } = require('./category-policy');
 const { assertAIAgentEnabled, isAIAgentDisabledError, getAIAgentRuntimeEpoch } = require('./agent-control');
 
@@ -36,7 +37,8 @@ async function planStructure() {
   }
 
   assertAIAgentEnabled({ epoch: operationEpoch });
-  const messages = getPlannerPrompt(existingCategories, existingArticles, analyticsSummary, latestNews);
+  const { opportunities } = searchFeedback();
+  const messages = getPlannerPrompt(existingCategories, existingArticles, analyticsSummary, latestNews, opportunities);
   const { data, model, tokensUsed, provider } = await callAIForJSON(messages, {
     taskType: 'plan_structure',
     maxTokens: 4096,
@@ -59,7 +61,7 @@ async function planStructure() {
       if (prefix) existingTitlePrefixes.add(prefix);
     });
 
-    for (const plan of data.content_plan) {
+    for (const plan of rankPlans(data.content_plan, opportunities)) {
       if (created >= 5) break; // 每次规划最多 5 篇
       if (typeof plan?.title !== 'string' || !plan.title.trim()) continue;
 

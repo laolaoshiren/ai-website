@@ -3,6 +3,7 @@ const { getConfig, refreshConfig } = require('../config');
 const { getPublicationCatalog, REASONS } = require('../utils/publication');
 const { destinations, publicOrigin, queueArticleIndexSubmission } = require('../utils/search-engine-submit');
 const { searchConsoleConfig, inspectSite } = require('../utils/search-console');
+const { searchFeedback } = require('../utils/search-feedback');
 const { isAIAgentEnabled, isAIAgentAutomationEnabled } = require('../ai/agent-control');
 
 const STATE_LABELS = {
@@ -28,7 +29,7 @@ function indexingReport() {
   }
   const describe = code => REASONS[code] || code;
   return {
-    ...catalog.summary, origin, google, engines: destinations(config),
+    ...catalog.summary, origin, google, engines: destinations(config), performance: searchFeedback({ config, articles: catalog.articles }),
     enabled: isAIAgentEnabled(), automatic: isAIAgentAutomationEnabled(),
     rejected: catalog.blocked.slice(0, 30).map(row => ({ ...row, reasons: row.reasons.map(describe) })),
     reasons: Object.entries(catalog.summary.counts).map(([code, count]) => ({ label: describe(code), count })),
