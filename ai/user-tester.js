@@ -1,101 +1,41 @@
-/**
- * 真实测评员 Agent - 站在用户角度审查网站体验
- */
-const { callAIForJSON } = require('./client');
+// 服务器渲染和留存事件是可观测证据。模型仅从样本中选择值得进一步复核的文章。
+const db = require('../db/database');
 const { getUserTesterPrompt } = require('./prompts');
-const { getPublishedPages, getCategories, logAgent } = require('../db/database');
-const { getSiteConfig } = require('../config');
+const { getPublicationCatalog } = require('../utils/publication');
+const { auditTheme, describeAudit } = require('../routes/theme-audit');
 const { withAgentLogContext } = require('./agent-log-context');
 const { assertAIAgentEnabled, getAIAgentRuntimeEpoch } = require('./agent-control');
 
 async function runUserTester() {
-  const operationEpoch = getAIAgentRuntimeEpoch();
-  assertAIAgentEnabled({ epoch: operationEpoch });
-  const pages = getPublishedPages(50);
-  const categories = getCategories();
-  const siteConfig = getSiteConfig();
-
-  const testLogId = logAgent('user_tester', '用户体验测评', 'running', '开始从用户角度全面审查网站...');
-
-  const messages = getUserTesterPrompt(pages, categories, siteConfig.url, siteConfig);
-  const { data, model, tokensUsed, provider } = await withAgentLogContext(testLogId, () => callAIForJSON(messages, {
-    taskType: 'user_test',
-    maxTokens: 8192,
-    temperature: 0.5,
+  const epoch = getAIAgentRuntimeEpoch();
+  const check = () => assertAIAgentEnabled({ epoch });
+  check();
+  const rendered = await auditTheme(db.getSetting('frontend_theme'), check);
+  check();
+  db.logAgent('user_tester', '页面渲染', rendered.issues.length ? 'failed' : 'success', describeAudit(rendered));
+  const { bySlug } = getPublicationCatalog();
+  const samples = db.getAnalyticsSummary(30).filter(row =>
+    bySlug.has(row.slug) && row.views >= 10 && row.time_samples >= 5 && row.scroll_samples >= 5);
+  const candidates = samples.filter(row => row.avg_time < 30 && row.avg_scroll < 45).slice(0, 12);
+  const outcome = { rendered: rendered.passed, issues: rendered.issues.length, samples: samples.length, queued: 0 };
+  if (!candidates.length) {
+    db.logAgent('user_tester', '阅读观察', 'success', samples.length ? '暂无同时满足低停留和低阅读深度的样本' : '有效阅读样本不足，跳过模型分析');
+    return outcome;
+  }
+  const messages = getUserTesterPrompt(candidates.map(row => ({
+    ...row, summary: String(bySlug.get(row.slug).summary || '').slice(0, 120),
+  })), rendered);
+  const id = db.logAgent('user_tester', '阅读观察', 'running', '分析 ' + candidates.length + ' 篇阅读样本');
+  const result = await withAgentLogContext(id, () => require('./client').callAIForJSON(messages, {
+    taskType: 'user_test', maxTokens: 1800, temperature: 0.2,
   }));
-  assertAIAgentEnabled({ epoch: operationEpoch });
-  const aiMeta = { provider, model };
-
-  const scores = data.overall_score || {};
-  logAgent(
-    'user_tester',
-    '体验评分',
-    'success',
-    `设计:${scores.design || '-'}/10 内容:${scores.content || '-'}/10 体验:${scores.ux || '-'}/10 信任:${scores.trust || '-'}/10 (via ${provider})`,
-    aiMeta,
-  );
-
-  if (data.first_impression) {
-    logAgent('user_tester', '第一印象', 'success', data.first_impression, aiMeta);
-  }
-
-  if (data.strengths) {
-    for (const s of data.strengths) {
-      logAgent('user_tester', '发现优点', 'success', s, aiMeta);
-    }
-  }
-
-  if (data.issues) {
-    for (const issue of data.issues) {
-      const severityLabel = { critical: '严重', major: '主要', minor: '轻微' }[issue.severity] || '一般';
-      logAgent(
-        'user_tester',
-        '发现问题',
-        issue.severity === 'critical' ? 'failed' : 'success',
-        `[${severityLabel}/${issue.category}] ${issue.description} -> 分派给 ${issue.assign_to}`,
-        aiMeta,
-      );
-
-      logAgent(
-        issue.assign_to || 'editor',
-        '收到任务',
-        'running',
-        `[来自测评员] ${issue.suggestion} (优先级: ${issue.severity})`,
-        aiMeta,
-      );
-    }
-  }
-
-  if (data.priority_actions) {
-    for (const action of data.priority_actions) {
-      logAgent('user_tester', '优先行动', 'success', `[${action.priority}] ${action.action} -> ${action.assign_to}`, aiMeta);
-    }
-  }
-
-  if (data.content_quality_review) {
-    for (const review of data.content_quality_review) {
-      logAgent(
-        'user_tester',
-        '内容审查',
-        'success',
-        `${review.page_slug}: 易读性 ${review.readability} 价值 ${review.value} - ${review.suggestion}`,
-        aiMeta,
-      );
-    }
-  }
-
-  return {
-    scores: data.overall_score,
-    firstImpression: data.first_impression,
-    strengths: data.strengths?.length || 0,
-    issues: data.issues?.length || 0,
-    criticalIssues: data.issues?.filter(i => i.severity === 'critical').length || 0,
-    priorityActions: data.priority_actions?.length || 0,
-    retentionSuggestions: data.user_retention_suggestions,
-    model,
-    tokensUsed,
-    provider,
-  };
+  check();
+  const selected = new Set(candidates.map(row => row.slug));
+  const rows = Array.isArray(result.data?.review) ? result.data.review.filter(row => selected.has(row?.page_slug)) : [];
+  const queued = require('./article-maintenance').suggestUpdates(rows, 'user_tester');
+  const { model, tokensUsed, provider } = result;
+  db.logAgent('user_tester', '阅读观察', 'success', '评估 ' + candidates.length + ' 篇，加入复核 ' + queued + ' 篇', { model, provider });
+  return { ...outcome, queued, model, tokensUsed, provider };
 }
 
 module.exports = { runUserTester };

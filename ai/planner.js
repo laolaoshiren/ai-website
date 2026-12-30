@@ -7,7 +7,7 @@ const { getCategories, getAllPages, upsertCategory, insertPage, getAnalyticsSumm
 const { slugify } = require('./utils');
 const { research } = require('./research');
 const { searchFeedback, rankPlans } = require('../utils/search-feedback');
-const { selectCategoriesForPlanning } = require('./category-policy');
+const { selectCategoriesForPlanning, normalizeKeywords } = require('./category-policy');
 const { assertAIAgentEnabled, isAIAgentDisabledError, getAIAgentRuntimeEpoch } = require('./agent-control');
 
 async function planStructure() {
@@ -15,7 +15,7 @@ async function planStructure() {
   assertAIAgentEnabled({ epoch: operationEpoch });
   const existingCategories = getCategories();
   const existingArticles = getAllPages('published');
-  const analyticsSummary = getAnalyticsSummary(30);
+  const analyticsSummary = getAnalyticsSummary(30).filter(row => row.views > 0);
   const site = require('../config').getSiteConfig();
   const isColdStart = existingCategories.length === 0 && existingArticles.length === 0;
 
@@ -73,22 +73,20 @@ async function planStructure() {
       const titlePrefix = (plan.title || '').replace(/[\s\-—：:，,。.!！?？]/g, '').slice(0, 12).toLowerCase();
       if (existingTitlePrefixes.has(titlePrefix)) continue;
 
-      let categoryId = null;
-      if (plan.category_slug) {
-        const cat = getCategoryBySlug(plan.category_slug);
-        if (cat) categoryId = cat.id;
-      }
+      const categories = getCategories();
+      const category = getCategoryBySlug(plan.category_slug) || (categories.length === 1 && categories[0]);
+      if (!category) continue;
 
       assertAIAgentEnabled({ epoch: operationEpoch });
       insertPage({
         slug,
         title: plan.title,
-        category_id: categoryId,
+        category_id: category.id,
         summary: plan.summary || '',
         content_md: '',
         content_html: '',
         status: 'planned',
-        seo_keywords: (plan.keywords || []).join(', '),
+        seo_keywords: normalizeKeywords(plan.keywords),
       });
       existingTitlePrefixes.add(titlePrefix);
       created++;

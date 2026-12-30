@@ -85,7 +85,14 @@ function selectCategoriesForPlanning(existingCategories, plannedCategories, opti
   return accepted;
 }
 
+function normalizeKeywords(value) {
+  const items = Array.isArray(value) ? value : typeof value === 'string' ? value.split(/[,，、]/) : [];
+  return [...new Set(items.filter(word => typeof word === 'string').map(word => word.trim()).filter(Boolean))]
+    .slice(0, 12).join(', ').slice(0, 240);
+}
+
 module.exports = {
+  normalizeKeywords,
   CATEGORY_NAME_MAX_LENGTH,
   CATEGORY_DESCRIPTION_MAX_LENGTH,
   CATEGORY_SLUG_MAX_LENGTH,
