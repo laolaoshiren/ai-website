@@ -121,10 +121,14 @@ function prepareFrontendPage(res, pageName, data = {}) {
 
 function renderFrontendPage(res, pageName, data = {}) {
   const { view, fallbackView, payload, theme } = prepareFrontendPage(res, pageName, data);
-  if (view === fallbackView) return res.render(fallbackView, payload);
+  if (view === fallbackView && !res.locals?.rememberDocument) return res.render(fallbackView, payload);
 
   return res.render(view, payload, (err, html) => {
-    if (!err) return res.send(html);
+    if (!err) {
+      res.locals?.rememberDocument?.(html);
+      return res.send(html);
+    }
+    if (view === fallbackView) return res.req.next(err);
     console.error(`Frontend theme "${theme.id}" failed on page "${pageName}":`, err.message);
     return res.render(fallbackView, { ...payload, activeFrontendTheme: resolveFrontendTheme(DEFAULT_FRONTEND_THEME) });
   });

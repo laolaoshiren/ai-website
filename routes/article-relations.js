@@ -16,23 +16,32 @@ function titleTokens(article = {}) {
   ));
 }
 
+const tokens = new WeakMap();
+function describe(article) {
+  const previous = tokens.get(article);
+  if (previous && previous.rawTitle === article.title && previous.rawKeywords === article.seo_keywords) return previous;
+  const info = {
+    rawTitle: article.title, rawKeywords: article.seo_keywords, title: cleanText(article.title),
+    words: new Set(titleTokens(article)), keywords: keywordTokens(article),
+  };
+  tokens.set(article, info);
+  return info;
+}
+
 function relationScore(current, candidate) {
   let score = 0;
-  const currentKeywords = keywordTokens(current);
-  const candidateKeywords = keywordTokens(candidate);
-  const candidateTitle = cleanText(candidate.title);
-  const currentTitleTokens = titleTokens(current);
-  const candidateTitleTokens = new Set(titleTokens(candidate));
+  const from = describe(current);
+  const to = describe(candidate);
 
   if (current.category_id && candidate.category_id === current.category_id) score += 8;
 
-  for (const keyword of currentKeywords) {
-    if (candidateKeywords.includes(keyword)) score += 8;
-    else if (keyword.length >= 3 && candidateTitle.includes(keyword)) score += 6;
+  for (const keyword of from.keywords) {
+    if (to.keywords.includes(keyword)) score += 8;
+    else if (keyword.length >= 3 && to.title.includes(keyword)) score += 6;
   }
 
-  for (const token of currentTitleTokens) {
-    if (candidateTitleTokens.has(token)) score += 2;
+  for (const token of from.words) {
+    if (to.words.has(token)) score += 2;
   }
 
   score += Math.min(Number(candidate.view_count || 0) / 100, 3);
@@ -42,17 +51,23 @@ function relationScore(current, candidate) {
 function buildArticleRelations(article, allArticles = [], options = {}) {
   const relatedLimit = options.relatedLimit || 3;
   const pathLimit = options.pathLimit || 4;
-  const candidates = allArticles
-    .filter(candidate => candidate && candidate.id !== article?.id)
-    .filter(candidate => !candidate.status || candidate.status === 'published')
-    .map(candidate => ({ ...candidate, _relationScore: relationScore(article || {}, candidate) }))
-    .filter(candidate => candidate._relationScore > 0)
-    .sort((a, b) =>
-      b._relationScore - a._relationScore ||
-      String(b.published_at || '').localeCompare(String(a.published_at || '')) ||
-      Number(b.view_count || 0) - Number(a.view_count || 0)
-    )
-    .map(({ _relationScore, ...candidate }) => candidate);
+  const limit = Math.max(relatedLimit, pathLimit);
+  const best = [];
+  const current = article || {};
+  const compare = (a, b) => b.score - a.score ||
+    String(b.page.published_at || '').localeCompare(String(a.page.published_at || '')) ||
+    Number(b.page.view_count || 0) - Number(a.page.view_count || 0);
+  for (const page of allArticles) {
+    if (!page || page.id === current.id || (page.status && page.status !== 'published')) continue;
+    const score = relationScore(current, page);
+    if (score <= 0 || (best.length >= limit && score < best[limit - 1].score)) continue;
+    const item = { page, score };
+    const index = best.findIndex(other => compare(item, other) < 0);
+    if (index >= 0) best.splice(index, 0, item);
+    else if (best.length < limit) best.push(item);
+    if (best.length > limit) best.pop();
+  }
+  const candidates = best.map(item => item.page);
 
   return {
     relatedArticles: candidates.slice(0, relatedLimit),

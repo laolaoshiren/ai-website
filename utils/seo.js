@@ -100,8 +100,7 @@ function sourceSignals(article = {}) {
   return { count: links.size, links: Array.from(links) };
 }
 
-function factAnchorCount(article = {}) {
-  const text = articleText(article);
+function factAnchorCount(article = {}, text = articleText(article)) {
   const patterns = [
     /(?:19|20)\d{2}(?:[-./年]\d{1,2})?(?:[-./月]\d{1,2}日?)?/g,
     /\d+(?:\.\d+)?\s*(?:%|％|GB|TB|PB|P|W|KW|MW|GW|ms|秒|分钟|小时|天|年|月|日|个|家|款|次|倍|万|亿|元|美元|人民币)/gi,
@@ -110,7 +109,7 @@ function factAnchorCount(article = {}) {
   ];
   const anchors = new Set();
   patterns.forEach(pattern => {
-    for (const match of text.matchAll(pattern)) anchors.add(match[0]);
+    for (const match of text.match(pattern) || []) anchors.add(match);
   });
   return anchors.size;
 }
@@ -137,10 +136,10 @@ function evaluateArticleIndexability(article = {}, options = {}) {
   const duplicateTitleMap = options.duplicateTitleMap || buildDuplicateTitleMap(options.allArticles || []);
   const reasons = [];
   const warnings = [];
-  const text = articleText(article);
-  const wordCount = text.length;
+  const text = options.metrics ? null : articleText(article);
+  const wordCount = options.metrics?.length ?? text.length;
   const source = sourceSignals(article);
-  const anchors = factAnchorCount(article);
+  const anchors = options.metrics?.anchors ?? factAnchorCount(article, text);
   const titleKey = normalizeTitle(article.title);
   const canonicalTitleOwner = titleKey ? duplicateTitleMap.get(titleKey) : null;
 

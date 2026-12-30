@@ -3,7 +3,7 @@
  * 所有入口共享全站去重结果，避免栏目局部判断与文章页、站点地图不一致。
  */
 const { createHash } = require('node:crypto');
-const { evaluateArticleIndexability, normalizeTitle, articleText, sourceSignals } = require('./seo');
+const { evaluateArticleIndexability, normalizeTitle, articleText, sourceSignals, factAnchorCount } = require('./seo');
 const { auditEvidence, savedSources, evidenceSignature } = require('./evidence');
 const { normalizeSource } = require('../ai/research');
 
@@ -18,8 +18,16 @@ const REASONS = {
   unknown_reference: '正文引用了采集清单外的资料',
 };
 
-function bodyFingerprint(page) {
-  return createHash('sha256').update(articleText(page).replace(/\s+/g, '')).digest('hex');
+function bodyFingerprint(page, text = articleText(page)) {
+  return createHash('sha256').update(text.replace(/\s+/g, '')).digest('hex');
+}
+
+// 日志、浏览量或单篇文章更新后，未改动的正文无需重新去标签、统计事实和计算指纹。
+function bodyMetrics(page, previous) {
+  const body = page.content_html || page.content_md || '';
+  if (previous?.body === body) return previous;
+  const text = articleText(page);
+  return { body, length: text.length, anchors: factAnchorCount(page, text), fingerprint: bodyFingerprint(page, text) };
 }
 
 function collectArticleSources(items = []) {
@@ -61,7 +69,7 @@ function checkPublication(page, { generated = false, sources = savedSources(page
 
 let cached = null;
 
-function buildPublicationCatalog(pages, config) {
+function buildPublicationCatalog(pages, config, priorMetrics) {
   const articles = [];
   const images = [];
   const bySlug = new Map();
@@ -69,6 +77,9 @@ function buildPublicationCatalog(pages, config) {
   const byId = new Map();
   const titleOwners = new Map();
   const bodyOwners = new Map();
+  const measurements = new Map();
+  const positions = new Map();
+  const searchIndex = [];
   const blocked = [];
   const counts = {};
   let withoutSources = 0;
@@ -77,7 +88,9 @@ function buildPublicationCatalog(pages, config) {
 
   // 按发布时间倒序遍历。只有先通过质量检查的文章才有权占用标题。
   for (const page of pages) {
-    const assessment = evaluateArticleIndexability(page, { config, duplicateTitleMap: titleOwners });
+    const metrics = bodyMetrics(page, priorMetrics?.get(page.id));
+    measurements.set(page.id, metrics);
+    const assessment = evaluateArticleIndexability(page, { config, duplicateTitleMap: titleOwners, metrics });
     if (page.fact_check?.status === 'unsupported') assessment.reasons.push('unsupported_claim');
     else if (page.fact_check && page.fact_check.signature !== evidenceSignature(page)) assessment.reasons.push('evidence_changed');
     if (bySlug.has(page.slug)) assessment.reasons.push('duplicate_slug');
@@ -94,7 +107,9 @@ function buildPublicationCatalog(pages, config) {
     if (assessment.warnings.includes('short_slug')) legacySlugs++;
     if (assessment.warnings.includes('metadata_from_content')) metadataFallbacks++;
     titleOwners.set(normalizeTitle(page.title), page.id || page.slug);
-    bodyOwners.set(bodyFingerprint(page), page.id);
+    bodyOwners.set(metrics.fingerprint, page.id);
+    positions.set(page.id, articles.length);
+    searchIndex.push([page.title, page.summary, page.seo_keywords, page.category_name].join('\n').normalize('NFKC').toLowerCase());
     bySlug.set(page.slug, page);
     if (!byCategory.has(page.category_id)) byCategory.set(page.category_id, []);
     byCategory.get(page.category_id).push(page);
@@ -105,7 +120,7 @@ function buildPublicationCatalog(pages, config) {
     published: pages.length, eligible: articles.length, blocked: blocked.length,
     images: images.length, counts, withoutSources, metadataFallbacks, legacySlugs,
   };
-  return { articles, images, bySlug, byCategory, byId, titleOwners, bodyOwners, blocked, summary };
+  return { articles, images, bySlug, byCategory, byId, titleOwners, bodyOwners, blocked, summary, positions, measurements, searchIndex };
 }
 
 function getPublicationCatalog() {
@@ -116,7 +131,7 @@ function getPublicationCatalog() {
     config.indexing_min_fact_anchors, config.indexing_require_sources,
   ]);
   if (!cached || cached.key !== key || Date.now() >= cached.expires) {
-    const catalog = buildPublicationCatalog(db.getPublishedPages(Infinity), config);
+    const catalog = buildPublicationCatalog(db.getPublishedPages(Infinity), config, cached?.catalog.measurements);
     cached = { key, catalog, expires: Date.now() + 60000 };
   }
   return cached.catalog;
