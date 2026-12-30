@@ -40,7 +40,7 @@ test('includes every built-in agent role with readable Chinese names', () => {
 });
 
 test('polish workflows write logs to the polisher role', () => {
-  const adminSource = fs.readFileSync(path.join(__dirname, '..', 'routes', 'admin.js'), 'utf8');
+  const adminSource = fs.readFileSync(path.join(__dirname, '..', 'routes', 'admin-articles.js'), 'utf8');
   const writerSource = fs.readFileSync(path.join(__dirname, '..', 'ai', 'writer.js'), 'utf8');
 
   assert.match(adminSource, /logAgent\('polisher', '润色文章'/);

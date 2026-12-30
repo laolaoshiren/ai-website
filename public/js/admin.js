@@ -171,15 +171,92 @@ document.addEventListener('submit', async event => {
     const text = editor.elements.content_md;
     const length = editor.querySelector('[data-length]');
     const polish = editor.querySelector('[data-polish]:not(:disabled)');
+    const save = editor.querySelector('[data-editor-submit]');
+    const status = editor.querySelector('[data-editor-result]');
+    let edits = 0;
+    const leave = event => { event.preventDefault(); event.returnValue = ''; };
+    function setDirty(changed) {
+      if (changed) window.addEventListener('beforeunload', leave);
+      else window.removeEventListener('beforeunload', leave);
+      if (polish) {
+        polish.disabled = changed;
+        editor.querySelector('[data-polish-hint]').textContent = changed ? '请先保存本次修改，再使用 AI 润色。' : '仅处理已保存的版本';
+      }
+      main.querySelectorAll('.revision-history button').forEach(item => { item.disabled = changed; });
+    }
     function updateLength() {
       length.textContent = text.value.replace(/\s/g, '').length.toLocaleString('zh-CN') + ' 个非空字符';
     }
     updateLength();
     editor.addEventListener('input', () => {
       updateLength();
-      if (polish) {
-        polish.disabled = true;
-        editor.querySelector('[data-polish-hint]').textContent = '请先保存本次修改，再使用 AI 润色。';
+      edits++;
+      setDirty(true);
+      status.classList.remove('failed');
+      status.textContent = '有未保存修改';
+    });
+    document.addEventListener('keydown', event => {
+      if ((event.ctrlKey || event.metaKey) && event.key?.toLowerCase() === 's' && !event.isComposing && !finder?.open) {
+        event.preventDefault();
+        if (!save.disabled) editor.requestSubmit(save);
+      }
+    });
+    editor.addEventListener('submit', async event => {
+      if (event.submitter?.hasAttribute('data-polish')) return;
+      event.preventDefault();
+      if (save.disabled) return;
+      const start = edits;
+      const body = new URLSearchParams(new FormData(editor));
+      save.disabled = true;
+      save.setAttribute('aria-busy', 'true');
+      status.textContent = '正在保存…';
+      status.classList.remove('failed');
+      try {
+        const response = await fetch(editor.action, { method: 'POST', headers: { Accept: 'application/json' }, body });
+        if (response.redirected) throw new Error('登录已过期，请先保留编辑内容再登录。');
+        const result = await response.json();
+        if (!response.ok || result.error) throw new Error(result.error || '保存失败');
+        const isNew = !editor.elements.namedItem('id');
+        for (const [name, value] of [['id', result.id], ['base_version', result.version]]) {
+          let input = editor.elements.namedItem(name);
+          if (!input) {
+            input = document.createElement('input');
+            input.type = 'hidden';
+            input.name = name;
+            editor.append(input);
+          }
+          input.value = value;
+        }
+        if (edits !== start) {
+          status.textContent = '已保存上一稿，还有新的修改';
+          return;
+        }
+        setDirty(false);
+        editor.elements.slug.value = result.slug;
+        editor.elements.category_id.value = result.category;
+        status.textContent = '已保存';
+        notify(result.message);
+        if (isNew) { location.replace(result.editUrl); return; }
+        try {
+          const fresh = await fetch(result.editUrl);
+          if (!fresh.ok || fresh.redirected || edits !== start) return;
+          const next = new DOMParser().parseFromString(await fresh.text(), 'text/html');
+          if (edits !== start || next.querySelector('[name=base_version]')?.value !== result.version) return;
+          for (const selector of ['.page-header-bar', '[data-editor-evidence]', '.revision-history']) {
+            const original = main.querySelector(selector);
+            const replacement = next.querySelector(selector);
+            if (original && replacement) original.replaceWith(replacement);
+            else if (original) original.remove();
+            else if (replacement) editor.after(replacement);
+          }
+        } catch { status.textContent = '已保存，重新打开可查看最新历史。'; }
+      } catch (error) {
+        status.classList.add('failed');
+        status.textContent = error.message || '保存失败，修改仍保留在编辑器。';
+        notify(status.textContent, true);
+      } finally {
+        save.disabled = false;
+        save.removeAttribute('aria-busy');
       }
     });
   }

@@ -294,6 +294,29 @@ a.metric-tile:hover { border-color:var(--primary); color:var(--text); }
 .rate-form label:has([type=checkbox]) { display:flex; align-items:center; gap:6px; height:38px; }
 .rate-form .form-result { grid-column:1/-1; margin:0; }
 .rate-form .form-result:empty { display:none; }
+[data-article-editor] { display:grid; grid-template-columns:minmax(0,1fr) minmax(276px,28%); gap:var(--gap); align-items:start; }
+.editor-body,.editor-options { min-width:0; }
+.editor-page .admin-panel > .form-group { margin-bottom:15px; }
+.editor-page .admin-panel > .form-group:last-child { margin-bottom:0; }
+.editor-jump { display:none; }
+.editor-options { position:sticky; top:calc(var(--top) + 16px); max-height:calc(100dvh - var(--top) - 30px); overflow:auto; scrollbar-width:thin; }
+.editor-body [name=title] { font-size:19px; font-weight:650; }
+.editor-body [data-length] { float:right; font-weight:400; }
+.editor-seo summary { font-size:15px; font-weight:650; }
+.editor-seo .form-grid { margin-top:17px; }
+.editor-options .panel-subtle { margin-top:10px; }
+.editor-options [data-editor-result] { font-size:12px; text-align:center; }
+.editor-options details,.evidence-gap { margin-top:10px; padding:10px; border-radius:7px; background:var(--surface); font-size:13px; }
+.evidence-gap { background:var(--error-soft); color:var(--error); }
+[data-editor-evidence] summary { font-weight:600; color:var(--primary); }
+[data-editor-result].failed { color:var(--error); }
+@media (max-width:1080px) {
+  [data-article-editor] { display:block; }
+  .editor-jump { display:inline-flex; }
+  .editor-options { scroll-margin-top:8px; }
+  .editor-options { position:static; max-height:none; overflow:visible; }
+  .editor-body textarea.editor-textarea { height:54dvh; min-height:280px; }
+}
 .revision-history summary { color:var(--primary); padding-block:12px; border-bottom:1px solid var(--border); font-weight:600; }
 .revision-history pre { white-space:pre-wrap; font:14px/1.8 var(--font-mono); max-height:42dvh; overflow:auto; background:var(--surface); padding:14px; border-radius:9px; margin:14px 0; }
 .revision-history p { margin-block:10px; }
