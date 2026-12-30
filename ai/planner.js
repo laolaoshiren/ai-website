@@ -95,6 +95,8 @@ async function planStructure() {
     }
   }
 
+  require('./article-maintenance').suggestUpdates(data.update_suggestions, 'planner');
+
   // 保存策略说明
   if (data.strategy_notes) {
     assertAIAgentEnabled({ epoch: operationEpoch });
