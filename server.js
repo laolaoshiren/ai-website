@@ -14,6 +14,9 @@ try {
   app.use(helmet({ contentSecurityPolicy: false, crossOriginEmbedderPolicy: false }));
 } catch {}
 
+const { publicCompression, publicAssets } = require('./routes/public-cache');
+app.use(publicCompression);
+app.use(publicAssets);
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 app.use(express.text({ type: 'text/plain' }));

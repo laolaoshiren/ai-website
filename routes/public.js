@@ -38,6 +38,8 @@ router.use((req, res, next) => {
   next();
 });
 
+router.use(require('./public-cache').publicDocument);
+
 function pageNotFound(res) {
   const latest = prepareArticlesForView(getPublicationCatalog().articles.slice(0, 4));
   return renderFrontendPage(res.status(404), '404', { title: '页面未找到', latest });
@@ -127,13 +129,9 @@ router.get('/search', (req, res) => {
   const limit = 12;
   let results = [];
   if (q) {
-    const all = getPublicationCatalog().articles;
-    const qLower = q.toLowerCase();
-    results = all.filter(p =>
-      (p.title || '').toLowerCase().includes(qLower) ||
-      (p.summary || '').toLowerCase().includes(qLower) ||
-      (p.seo_keywords || '').toLowerCase().includes(qLower)
-    );
+    const { articles, searchIndex } = getPublicationCatalog();
+    const words = q.normalize('NFKC').toLowerCase().split(/\s+/).filter(Boolean);
+    results = articles.filter((article, i) => words.every(word => searchIndex[i].includes(word)));
   }
   const total = results.length;
   const pagination = buildPagination({
@@ -232,7 +230,7 @@ router.get('/article/:slug', (req, res) => {
   const safeArticle = prepareArticleImageForView(article);
   const config = getConfig();
   const indexableArticles = catalog.articles;
-  const currentIndex = indexableArticles.findIndex(a => a.id === safeArticle.id);
+  const currentIndex = catalog.positions.get(safeArticle.id);
   const prevArticle = currentIndex > 0 ? prepareArticleImageForView(indexableArticles[currentIndex - 1]) : null;
   const nextArticle = currentIndex >= 0 && currentIndex < indexableArticles.length - 1 ? prepareArticleImageForView(indexableArticles[currentIndex + 1]) : null;
 
