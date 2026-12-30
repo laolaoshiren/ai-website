@@ -46,12 +46,8 @@ async function runSEOExpert() {
     }
   }
 
-  // 记录需要更新的文章
-  if (data.content_update_plan?.length > 0) {
-    for (const item of data.content_update_plan) {
-      logAgent('seo_expert', '待更新内容', 'success', `[${item.priority}] ${item.page_slug}: ${item.reason}`, aiMeta);
-    }
-  }
+  const queued = require('./article-maintenance').suggestUpdates(data.content_update_plan, 'seo_expert');
+  if (queued) logAgent('seo_expert', '待更新内容', 'success', `已安排复核 ${queued} 篇旧文`, aiMeta);
 
   return {
     score: data.overall_score,

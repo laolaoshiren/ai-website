@@ -50,12 +50,8 @@ async function analyzeAndAdapt() {
     }
   }
 
-  // 记录优化建议（不自动执行修改）
-  if (data.optimization_suggestions) {
-    for (const sug of data.optimization_suggestions) {
-      actions.push(`优化建议 [${sug.page_slug}]: ${sug.action} - ${sug.reason}`);
-    }
-  }
+  const queued = require('./article-maintenance').suggestUpdates(data.optimization_suggestions, 'analyzer');
+  if (queued) actions.push(`已安排复核 ${queued} 篇旧文`);
 
   return { insights: data.insights?.length || 0, actions, model, tokensUsed, provider };
 }

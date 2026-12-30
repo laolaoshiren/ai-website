@@ -119,4 +119,4 @@ async function research({ query = '', news = false, limit = 5, refresh = false, 
   return { items, stored, reused: items.length - stored, failed };
 }
 
-module.exports = { research, normalizeSource, currentLibrary };
+module.exports = { research, normalizeSource, currentLibrary, terms };

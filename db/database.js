@@ -154,6 +154,7 @@ const DEFAULT_DATA = {
   analytics: [],
   research: [],
   revisions: [],
+  maintenance: [],
   index_jobs: [],
   crawl_stats: [],
   search_inspections: [],
@@ -878,7 +879,9 @@ function updatePage(id, updates, { reason } = {}) {
   return withLock(() => {
     const page = contentDb().pages.find(p => p.id === id);
     if (page) {
-      if (!replacement.getStore()) require('../utils/revisions').captureRevision(page, updates, reason);
+      if (!replacement.getStore() && require('../utils/revisions').captureRevision(page, updates, reason) && !updates.revised_at) {
+        updates = { ...updates, revised_at: new Date().toISOString(), revision_note: reason || '编辑修订' };
+      }
       if (page.status === 'writing' && updates.status && updates.status !== 'writing') clearPageClaim(page);
       if ('slug' in updates && !String(updates.slug || '').trim()) updates = { ...updates, slug: page.slug };
       Object.assign(page, updates);
@@ -893,6 +896,7 @@ function deletePage(id) {
   return withLock(() => {
     contentDb().pages = contentDb().pages.filter(p => p.id !== id);
     if (!replacement.getStore()) data.revisions = data.revisions.filter(row => row.articleId !== id);
+    if (!replacement.getStore()) data.maintenance = data.maintenance.filter(row => row.articleId !== id);
     contentChanged();
   });
 }
@@ -1042,7 +1046,7 @@ async function replaceContent(build, beforeCommit = () => {}) {
     const snapshot = {
       ...live,
       pages: structuredClone(draft.pages), categories: structuredClone(draft.categories),
-      analytics: [], research: [], revisions: [], template_history: [], index_jobs: [], crawl_stats: [], search_inspections: [], search_performance: {},
+      analytics: [], research: [], revisions: [], maintenance: [], template_history: [], index_jobs: [], crawl_stats: [], search_inspections: [], search_performance: {},
       settings: { ...live.settings, last_strategy_notes: draft.strategy },
       _counters: { ...live._counters, categories: draft._counters.categories, pages: draft._counters.pages,
         analytics: 0, template_history: 0 },

@@ -21,11 +21,12 @@ function versionOf(page) {
 }
 
 function captureRevision(page, updates, reason = '编辑保存') {
-  if (page.status !== 'published' || !ARTICLE_FIELDS.some(key => key in updates && page[key] !== updates[key])) return;
+  if (page.status !== 'published' || !ARTICLE_FIELDS.some(key => key in updates && (page[key] ?? null) !== (updates[key] ?? null))) return false;
   const snapshot = structuredClone(editorialFields(page));
   require('../db/database').saveRecords('revisions', [{
     key: randomUUID(), articleId: page.id, at: Date.now(), reason, snapshot,
   }]);
+  return true;
 }
 
 function historyFor(id) {
