@@ -9,6 +9,7 @@
 
   <form method="POST" action="/admin/articles/save" data-article-editor>
       <input type="hidden" name="csrf_token" value="<%= csrfToken %>">
+      <% if (typeof baseVersion !== 'undefined' && baseVersion) { %><input type="hidden" name="base_version" value="<%= baseVersion %>"><% } %>
     <% if (article && article.id) { %><input type="hidden" name="id" value="<%= article.id %>"><% } %>
 
     <div class="admin-panel">
@@ -64,5 +65,24 @@
       <a href="/admin/articles" class="btn btn-outline btn-lg">取消</a>
     </div>
   </form>
+  <% if (typeof history !== 'undefined' && history.length && article?.status === 'published') { %>
+    <section class="admin-panel revision-history" id="history">
+      <h2>版本历史</h2>
+      <p class="text-muted">恢复前会重新检查内容，并保留现稿。网址、栏目、首发时间和浏览计数保持不变。</p>
+      <% for (const item of history) { %>
+        <details>
+          <summary><%= new Date(item.at).toLocaleString('sv-SE', { timeZone: 'Asia/Shanghai' }) %> · <%= item.reason %> · <%= item.snapshot.title %></summary>
+          <p><%= item.snapshot.summary %></p>
+          <pre><%= item.snapshot.content_md || item.snapshot.content_html %></pre>
+          <form method="post" action="/admin/articles/<%= article.id %>/restore">
+            <input type="hidden" name="csrf_token" value="<%= csrfToken %>">
+            <input type="hidden" name="base_version" value="<%= baseVersion %>">
+            <input type="hidden" name="revision" value="<%= item.key %>">
+            <button class="btn btn-outline" type="submit">恢复此版本</button>
+          </form>
+        </details>
+      <% } %>
+    </section>
+  <% } %>
 </div>
 <%- include('layout-close') %>
