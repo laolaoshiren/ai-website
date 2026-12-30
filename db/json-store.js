@@ -88,7 +88,10 @@ function createJsonStore(file, defaults) {
     fs.mkdirSync(dir, { recursive: true });
     const primary = readOptional(file);
     const mirror = readOptional(file + '.recovery');
-    if (!primary && !mirror) return { data: structuredClone(defaults), needsSave: true };
+    if (!primary && !mirror) {
+      if (fs.existsSync(file + '.delta.sqlite')) throw new Error('仅找到增量库，缺少完整快照，已停止启动');
+      return { data: structuredClone(defaults), needsSave: true };
+    }
 
     let data = parseSnapshot(primary, defaults);
     if (!data) {
