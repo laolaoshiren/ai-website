@@ -941,12 +941,24 @@ function recordAnalytics(input) {
   return withLock(() => {
     const db = getDb();
 
+    if (input.visit_id) {
+      const previous = db.analytics.findLast(row => row.visit_id === input.visit_id &&
+        row.page_id === input.page_id && row.event_type === input.event_type);
+      if (previous) {
+        if (input.event_type !== 'pageview' && input.value > previous.value) {
+          previous.value = input.value;
+          saveChange('analytics', previous, { keep: db.analytics.length });
+        }
+        return;
+      }
+    }
     // E) 数据归档：超过上限时保留最近 N 条
     if (db.analytics.length >= ANALYTICS_MAX) {
       db.analytics = db.analytics.slice(-ANALYTICS_KEEP);
     }
 
-    const event = { id: nextId('analytics'), page_id: input.page_id || null, page_slug: input.page_slug, event_type: input.event_type, value: input.value ?? null, referrer: input.referrer || null, user_agent: input.user_agent || null, ip_hash: input.ip_hash || null, created_at: now() };
+    const event = { id: nextId('analytics'), page_id: input.page_id || null, page_slug: input.page_slug,
+      event_type: input.event_type, visit_id: input.visit_id, value: input.value ?? null, created_at: now() };
     db.analytics.push(event);
     const page = input.event_type === 'pageview' && input.page_id ? db.pages.find(p => p.id === input.page_id) : null;
     if (page) page.view_count = (page.view_count || 0) + 1;

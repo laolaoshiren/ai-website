@@ -3,8 +3,8 @@
  */
 const express = require('express');
 const router = express.Router();
-const crypto = require('crypto');
-const { recordAnalytics, getPageBySlug, getStats, getPersistenceStatus } = require('../db/database');
+const { recordAnalytics, getStats, getPersistenceStatus } = require('../db/database');
+const { getPublicationCatalog } = require('../utils/publication');
 
 // 简单限流：每 IP 每分钟最多 30 次
 const rateLimitMap = new Map();
@@ -39,28 +39,24 @@ function normalizeAnalyticsPayload(body) {
     event_type: String(input.event_type || '').trim(),
     value: Number.isFinite(value) ? value : null,
     referrer: input.referrer || null,
+    ...(/^[0-9a-f-]{32,36}$/i.test(input.visit_id) ? { visit_id: String(input.visit_id) } : {}),
   };
 }
 
 // 接收分析数据
 router.post('/analytics', rateLimit, (req, res) => {
   try {
-    const { page_slug, event_type, value, referrer } = normalizeAnalyticsPayload(req.body);
+    const { page_slug, event_type, value, visit_id } = normalizeAnalyticsPayload(req.body);
     if (!page_slug || !event_type) {
       return res.status(400).json({ error: '缺少必要参数' });
     }
-    const page = getPageBySlug(page_slug);
-    const ip_hash = crypto.createHash('md5').update(req.ip || 'unknown').digest('hex').slice(0, 8);
-
-    recordAnalytics({
-      page_id: page?.id || null,
-      page_slug,
-      event_type,
-      value,
-      referrer: referrer || req.get('referer') || null,
-      user_agent: req.get('user-agent') || null,
-      ip_hash,
-    });
+    if (!['pageview', 'scroll_depth', 'time_on_page'].includes(event_type) ||
+        (event_type !== 'pageview' && (value === null || value < 0 || value > (event_type === 'scroll_depth' ? 100 : 86400)))) {
+      return res.status(400).json({ error: '事件或取值无效' });
+    }
+    const page = getPublicationCatalog().bySlug.get(page_slug);
+    if (!page) return res.status(404).json({ error: '文章不可见' });
+    recordAnalytics({ page_id: page.id, page_slug, event_type, value, visit_id });
     res.json({ ok: true });
   } catch (err) {
     console.error('分析数据记录失败:', err);
