@@ -409,6 +409,7 @@ router.get('/', (req, res) => {
   res.locals.overview = {
     activity: buildWeeklyActivity(db.getDb()),
     storage: db.getPersistenceStatus(),
+    rebuilding: db.isRebuilding(),
     catalog: getPublicationCatalog().summary,
     waiting: db.getIndexJobs().filter(job => ['pending', 'retrying'].includes(job.state)).length,
   };
@@ -1186,11 +1187,13 @@ router.post('/clear-content', requireCsrf, async (req, res) => {
   try {
     if (rejectDisabledAIAgentRedirect(res)) return;
     assertAIAgentEnabled();
-    db.clearAllContent();
-    refreshConfig();
+    if (!db.getActiveAIProvider()) return res.redirect('/admin?error=' + encodeURIComponent('缺少可用的文字 AI 提供商，原站内容已保留'));
+    if (db.isRebuilding()) return res.redirect('/admin?error=' + encodeURIComponent('正在重新规划内容，请勿重复提交'));
     const { coldStart } = require('../scheduler');
-    coldStart().catch(err => { if (!isMasterSwitchCancellation(err)) console.error('重新生成失败:', err); });
-    res.redirect('/admin?success=' + encodeURIComponent('已清除旧内容，正在重新生成...'));
+    coldStart({ replace: true }).catch(err => {
+      if (!isMasterSwitchCancellation(err)) console.error('重新生成失败:', err.message);
+    });
+    res.redirect('/admin?success=' + encodeURIComponent('已启动重新规划。新内容通过检查并保存后才会替换原站。'));
   } catch (err) { res.redirect('/admin?error=' + encodeURIComponent(err.message)); }
 });
 

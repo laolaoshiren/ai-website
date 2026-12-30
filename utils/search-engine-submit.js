@@ -208,6 +208,7 @@ function resumeIndexQueue() {
 function queueArticleIndexSubmission(article, options = {}) {
   if (!isAIAgentEnabled() || article?.status !== 'published') return false;
   const db = options.db || require('../db/database');
+  if (db.isStagingContent?.()) return false;
   const config = options.config || require('../config').getConfig();
   const engines = destinations(config).filter(engine => !options.engine || engine === options.engine);
   if (!engines.length) return false;
