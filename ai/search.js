@@ -131,7 +131,7 @@ function getSiteTheme() {
   } catch { return { title: '', theme: '', direction: '' }; }
 }
 
-async function collectSearchResults(engines, maxResults = 5) {
+async function collectSearchResults(engines, maxResults = 5, accept = () => true) {
   const operationEpoch = getAIAgentRuntimeEpoch();
   assertAIAgentEnabled({ epoch: operationEpoch });
   const seen = new Set();
@@ -148,7 +148,7 @@ async function collectSearchResults(engines, maxResults = 5) {
       continue;
     }
     for (const result of results || []) {
-      if (!result?.url || seen.has(result.url)) continue;
+      if (!result?.url || seen.has(result.url) || !accept(result)) continue;
       seen.add(result.url);
       collected.push(result);
       if (collected.length >= maxResults) return collected;
@@ -380,13 +380,19 @@ async function searchTavily(query, maxResults = 5, options = {}) {
         query,
         max_results: maxResults,
         search_depth: 'basic',
+        include_published_date: true,
+        ...(options.news ? { topic: 'news' } : {}),
+        ...(Number.isFinite(options.publishedAfter) ? {
+          start_date: new Date(options.publishedAfter).toISOString().slice(0, 10),
+          filter_by_published_date: true,
+        } : {}),
         include_answer: false,
       });
       if (!result.results || !Array.isArray(result.results)) continue;
       return result.results.map(r => ({
         title: r.title || '',
         url: r.url || '',
-        snippet: (r.content || '').slice(0, 300),
+        snippet: (r.content || '').slice(0, 800),
         date: r.published_date || '',
         source: 'tavily',
       }));
@@ -559,20 +565,19 @@ async function fetchRSS(feedUrl) {
  *
  * 执行顺序：
  *   1. Tavily（如果有 key，最精准）
- *   2. 多搜索引擎并发（DuckDuckGo + Bing，永远可用）
- *   3. AI 管理的 RSS 源（AI 自动发现的，跟网站主题相关）
+ *   2. 多搜索引擎并发（DuckDuckGo + Bing）与 SearXNG
+ *   3. 新闻和已托管的 RSS 源。旧文复核跳过不带日期的通用摘要。
  *
  * 所有层都独立运行，任何一层失败不影响其他层
  */
-async function searchWeb(query, maxResults = 5) {
+async function searchWeb(query, maxResults = 5, options = {}) {
   const operationEpoch = getAIAgentRuntimeEpoch();
   assertAIAgentEnabled({ epoch: operationEpoch });
   const site = getSiteTheme();
   // 给搜索词加上网站主题上下文
   const themedQuery = site.theme ? `${query} ${site.theme}` : query;
 
-  const results = await collectSearchResults([
-    () => searchTavily(themedQuery, maxResults),
+  const general = [
     async () => {
       const [ddgResults, bingResults] = await Promise.all([
         searchDuckDuckGo(themedQuery, maxResults),
@@ -581,6 +586,11 @@ async function searchWeb(query, maxResults = 5) {
       return [...ddgResults, ...bingResults];
     },
     () => searchSearXNG(themedQuery, maxResults),
+  ];
+  const dated = Number.isFinite(options.publishedAfter);
+  const results = await collectSearchResults([
+    () => searchTavily(themedQuery, maxResults, { publishedAfter: options.publishedAfter }),
+    ...(dated ? [] : general),
     async () => {
       const [bingNews, googleNews] = await Promise.all([
         searchBingNewsRSS(themedQuery, maxResults),
@@ -589,7 +599,7 @@ async function searchWeb(query, maxResults = 5) {
       return [...bingNews, ...googleNews];
     },
     () => searchRSS(query, maxResults),
-  ], maxResults);
+  ], maxResults, options.accept);
   assertAIAgentEnabled({ epoch: operationEpoch });
 
   if (results.length > 0) {
@@ -604,7 +614,7 @@ async function searchWeb(query, maxResults = 5) {
 /**
  * 获取最新热点新闻（用于规划 Agent）
  */
-async function getLatestNews(maxResults = 10) {
+async function getLatestNews(maxResults = 10, options = {}) {
   const operationEpoch = getAIAgentRuntimeEpoch();
   assertAIAgentEnabled({ epoch: operationEpoch });
   const site = getSiteTheme();
@@ -616,7 +626,11 @@ async function getLatestNews(maxResults = 10) {
   const results = await collectSearchResults([
     async () => {
       const batches = [];
-      for (const q of tavilyQueries) batches.push(...await searchTavily(q, 5));
+      for (const q of tavilyQueries) {
+        batches.push(...await searchTavily(q, 5, { news: true }));
+        const accepted = options.accept ? batches.filter(options.accept) : batches;
+        if (new Set(accepted.map(item => item.url)).size >= maxResults) break;
+      }
       return batches;
     },
     async () => {
@@ -635,7 +649,7 @@ async function getLatestNews(maxResults = 10) {
       return [...bingNews, ...googleNews];
     },
     () => searchRSS(site.theme || 'news', maxResults),
-  ], maxResults);
+  ], maxResults, options.accept);
   assertAIAgentEnabled({ epoch: operationEpoch });
 
   if (results.length > 0) {

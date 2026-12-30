@@ -61,13 +61,10 @@ function related(title, text) {
   return overlap.length >= 2 && overlap.length >= Math.min(5, Math.ceil(a.size * 0.2));
 }
 
-function datedMaterials(article, items, now) {
+function newMaterialFor(article) {
   const previous = new Map(savedSources(article).filter(Boolean).map(item => [item.url, item.snippet]));
-  return items.filter(item => {
-    const date = Date.parse(item.date);
-    return Number.isFinite(date) && date > editTime(article) && date <= now && item.snippet?.length >= 36 &&
-      item.snippet !== previous.get(item.url) && related(article.title, item.title + ' ' + item.snippet);
-  });
+  return item => item.snippet?.length >= 36 &&
+    item.snippet !== previous.get(item.url) && related(article.title, item.title + ' ' + item.snippet);
 }
 
 function revisionPrompt(article, sources, target) {
@@ -110,10 +107,11 @@ async function maintainArticle(options = {}) {
   };
   try {
     const query = [article.title, target.query].filter(Boolean).join(' ');
-    const result = await research({ query, refresh: true, limit: 8, load: options.load, now });
+    const result = await research({ query, publishedAfter: editTime(article), qualify: newMaterialFor(article),
+      limit: 8, load: options.load, now });
     if (!allowed()) return { state: 'cancelled' };
     if (!unchanged()) return { state: 'conflict' };
-    const sources = collectArticleSources(datedMaterials(article, result.items, now));
+    const sources = collectArticleSources(result.items);
     if (!sources.length) return record(target, 'deferred', '未找到更新且相关的有日期资料，保留原文', 7, now);
     const generate = options.generate || require('./client').callAIForJSON;
     const ai = await generate(revisionPrompt(article, sources, target), {

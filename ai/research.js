@@ -68,14 +68,21 @@ function score(item, query, news, words) {
 }
 
 // 采集和规划共享新闻窗口，写作按主题检索。复用不延长原始采集时效。
-async function research({ query = '', news = false, limit = 5, refresh = false, load, now = Date.now() } = {}) {
+async function research({ query = '', news = false, limit = 5, refresh = false,
+  publishedAfter, qualify, load, now = Date.now() } = {}) {
   const epoch = getAIAgentRuntimeEpoch();
   assertAIAgentEnabled({ epoch });
   const scope = scopeId();
   const normalized = plain(query, 240).toLowerCase();
   const words = terms(normalized);
+  const dated = Number.isFinite(publishedAfter);
+  function usable(item) {
+    return !!item && relevantDate(item, now, news) &&
+      (!dated || (Date.parse(item.date) > publishedAfter && Date.parse(item.date) <= now)) &&
+      (!qualify || qualify(item));
+  }
   const candidates = currentLibrary(scope)
-    .filter(row => row.fetched <= now && now - row.fetched <= (news ? DAY : 7 * DAY) && relevantDate(row, now, news))
+    .filter(row => row.fetched <= now && now - row.fetched <= (news ? DAY : 7 * DAY) && usable(row))
     .map(item => ({ item, score: score(item, normalized, news, words) }))
     .filter(hit => hit.score > 0)
     .sort((a, b) => b.score - a.score || b.item.fetched - a.item.fetched)
@@ -87,7 +94,9 @@ async function research({ query = '', news = false, limit = 5, refresh = false, 
   if (retrieve) {
     try {
       const search = require('./search');
-      fetched = await (load ? load() : news ? search.getLatestNews(limit) : search.searchWeb(query, limit));
+      const accept = item => usable(normalizeSource(item));
+      fetched = await (load ? load() : news ? search.getLatestNews(limit, { accept }) :
+        search.searchWeb(query, limit, { publishedAfter, accept }));
     } catch (err) {
       if (isAIAgentDisabledError(err)) throw err;
       failed = true;
@@ -99,7 +108,7 @@ async function research({ query = '', news = false, limit = 5, refresh = false, 
   const results = new Map();
   for (const raw of fetched || []) {
     const item = normalizeSource(raw);
-    if (!item || !relevantDate(item, now, news) || results.has(item.url)) continue;
+    if (!usable(item) || results.has(item.url)) continue;
     const prior = existing.get(item.url);
     results.set(item.url, {
       ...item, scope, key: scope + ':' + item.url, fetched: now, hits: prior?.hits || 0,

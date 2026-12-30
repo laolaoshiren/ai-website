@@ -95,3 +95,36 @@ test('the scheduled collector feeds the next real planning prompt and keeps exis
   assert.equal(fetchNews.mock.callCount(), 1);
   assert.equal(extra.mock.callCount(), 0);
 });
+
+test('undated search hits do not exhaust a revision query before the dated feed fallback', async () => {
+  const search = require('../ai/search');
+  const after = Date.parse('2026-09-14T00:00:00Z');
+  const hits = await search.collectSearchResults([
+    async () => [{ ...items[0], date: '' }, { ...items[1], date: '2023-05-01' }],
+    async () => [items[2]],
+  ], 1, item => Date.parse(item.date) > after);
+  assert.equal(hits[0].url, items[2].url);
+  let body;
+  const results = await search.searchTavily('public item', 3, {
+    apiKeys: 'placeholder', publishedAfter: after, postJSON: async (url, payload) => {
+      body = payload;
+      return { results: [{ ...items[2], published_date: items[2].date, content: items[2].snippet }] };
+    },
+  });
+  assert.equal(body.include_published_date, true);
+  assert.equal(body.filter_by_published_date, true);
+  assert.equal(body.start_date, '2026-09-14');
+  assert.equal(results[0].date, items[2].date);
+});
+
+test('a revision uses a fresh dated library hit and falls through to the network when all hits predate the article', async () => {
+  const query = '火星探测器';
+  await research({ news: true, load: async () => items, now: time });
+  let calls = 0;
+  const load = async () => { calls++; return []; };
+  const recent = await research({ query, load, publishedAfter: time - 86400000, now: time });
+  assert.equal(recent.reused, 3);
+  const empty = await research({ query, load, publishedAfter: time - 5000, now: time });
+  assert.equal(empty.items.length, 0);
+  assert.equal(calls, 1);
+});
