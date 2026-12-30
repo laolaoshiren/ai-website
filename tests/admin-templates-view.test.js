@@ -109,3 +109,19 @@ test('admin routes include template settings GET and POST endpoints', () => {
   assert.match(adminRoute, /frontend_theme/);
 });
 
+test('sticky template selection uses the visible panel surface in both console modes', () => {
+  const css = fs.readFileSync(path.join(__dirname, '..', 'public', 'css', 'admin.css'), 'utf8');
+  const { window } = new JSDOM('<style>' + css + '</style><section class="admin-panel"></section><div class="template-sticky-actions"><span>将要启用</span><strong>默认模板</strong></div>');
+  const doc = window.document;
+  const bar = doc.querySelector('.template-sticky-actions');
+  const surface = doc.querySelector('.admin-panel');
+  for (const theme of ['light', 'dark']) {
+    doc.documentElement.dataset.theme = theme;
+    const bg = window.getComputedStyle(bar).backgroundColor;
+    assert.equal(bg, window.getComputedStyle(surface).backgroundColor, theme);
+    assert.notEqual(bg, window.getComputedStyle(bar.querySelector('strong')).color);
+    assert.notEqual(bg, window.getComputedStyle(bar.querySelector('span')).color);
+  }
+  window.close();
+});
+

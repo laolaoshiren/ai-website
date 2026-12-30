@@ -473,7 +473,7 @@ a.metric-tile:hover { border-color:var(--primary); color:var(--text); }
 .template-card-meta a { color: var(--primary); font-size: 0.8rem; font-weight: 800; white-space: nowrap; }
 .template-empty-state { display: grid; justify-items: center; gap: 0.25rem; padding: 1.25rem; color: var(--text-light); border-top: 1px solid var(--border); background: var(--surface); }
 .template-empty-state strong { color: var(--text); }
-.template-sticky-actions { position: sticky; bottom: 0; z-index: 10; display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-top: 1rem; padding: 0.9rem 1rem; border: 1px solid rgba(96,165,250,0.22); border-radius: 8px; background: rgba(16,16,26,0.96); box-shadow: 0 -16px 48px rgba(0,0,0,0.25); backdrop-filter: blur(16px); }
+.template-sticky-actions { position: sticky; bottom: 0; z-index: 10; display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-top: 1rem; padding: 0.9rem 1rem; border: 1px solid var(--border); border-radius: 10px; background: var(--white); box-shadow: 0 -8px 24px rgba(9,19,38,0.09); }
 .template-sticky-actions span { display: block; color: var(--text-light); font-size: 0.76rem; font-weight: 800; }
 .template-sticky-actions strong { color: var(--text); font-size: 1rem; }
 .template-sticky-buttons { display: flex; gap: 0.6rem; flex-wrap: wrap; justify-content: flex-end; }
