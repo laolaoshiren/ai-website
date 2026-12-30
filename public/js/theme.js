@@ -137,6 +137,30 @@
   const prose = one('[data-article-body]');
   const headings = prose ? all('h2, h3', prose) : [];
   if (prose) {
+    const focus = one('[data-focus-reading]');
+    function focusReading(active) {
+      document.body.classList.toggle('focus-reading', active);
+      focus.setAttribute('aria-pressed', String(active));
+      focus.title = active ? '退出专注阅读' : '专注阅读';
+      requestAnimationFrame(updateReading);
+    }
+    focus?.addEventListener('click', () => focusReading(!document.body.classList.contains('focus-reading')));
+    document.addEventListener('keydown', event => {
+      if (focus && event.key === 'Escape' && document.body.classList.contains('focus-reading') && !dialog?.open) focusReading(false);
+    });
+    for (const code of all('pre > code', prose)) {
+      const wrapper = element('div', 'code-example');
+      const pre = code.parentElement;
+      pre.before(wrapper);
+      const button = element('button', 'copy-example', '复制代码');
+      button.type = 'button';
+      button.dataset.copyCode = '';
+      button.addEventListener('click', async () => {
+        try { await navigator.clipboard.writeText(code.textContent); announce('已复制代码'); }
+        catch { window.prompt('复制代码', code.textContent); }
+      });
+      wrapper.append(button, pre);
+    }
     function textSize(size) {
       const value = Math.min(26, Math.max(15, size));
       prose.style.setProperty('--text-size', value + 'px');
@@ -197,6 +221,20 @@
   window.addEventListener('resize', updateReading);
 
   const feed = one('[data-feed]');
+  const density = one('.density-toggle');
+  if (feed && density) {
+    const controls = all('[data-density]', density);
+    const setLayout = layout => {
+      feed.dataset.layout = layout;
+      controls.forEach(button => button.setAttribute('aria-pressed', String(button.dataset.density === layout)));
+    };
+    setLayout(read('reader-layout') === 'list' ? 'list' : 'grid');
+    density.hidden = false;
+    controls.forEach(button => button.addEventListener('click', () => {
+      setLayout(button.dataset.density);
+      store('reader-layout', feed.dataset.layout);
+    }));
+  }
   const more = one('[data-load-more]');
   let page = 1;
   if (feed && more) {

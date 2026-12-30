@@ -2,6 +2,8 @@
 <%
   const flow = typeof readerEdition !== 'undefined' && readerEdition === 'lumen';
   const primary = featured[0] || latest[0];
+  const intro = String(primary?.summary || '');
+  const excerpt = intro.match(/^.{35,80}[。！？]/u)?.[0] || intro;
   const photo = primary && primary.image_review_status === 'pass' ? (primary.cover_image || primary.card_image || primary.cover_thumbnail) : '';
   const feed = latest.filter(a => a.slug !== primary?.slug);
   const used = new Set([primary?.slug, ...feed.map(a => a.slug)]);
@@ -18,12 +20,12 @@
       </a>
       <div class="lead-content">
         <div class="lead-kicker">
-          <span><%= primary.featured ? '精选' : '焦点' %></span>
+          <span><%- include('../partials/icon',{name:'burst'}) %><%= primary.featured ? '编辑精选' : '本期焦点' %></span>
           <% if (primary.category_name) { %><a href="/category/<%= encodeURIComponent(primary.category_slug) %>"><%= primary.category_name %></a><% } %>
           <time datetime="<%= String(primary.published_at || '').replace(' ', 'T') %>"><%= primary.published_at || '' %></time>
         </div>
         <h1><a href="/article/<%= encodeURIComponent(primary.slug) %>"><%= primary.title %></a></h1>
-        <% if (primary.summary) { %><p><%= primary.summary %></p><% } %>
+        <% if (excerpt) { %><p><%= excerpt %></p><% } %>
         <div class="lead-actions">
           <a class="read-link" href="/article/<%= encodeURIComponent(primary.slug) %>">阅读全文 <%- include('../partials/icon',{name:'arrow'}) %></a>
           <%- include('../partials/save-button',{item:primary}) %>
@@ -32,8 +34,14 @@
     </section>
     <div class="news-grid">
       <section class="story-stream">
-        <div class="section-title"><h2>最新发布</h2><a href="/archive">全部归档 <%- include('../partials/icon',{name:'diagonal'}) %></a></div>
-        <div data-feed>
+        <div class="section-title">
+          <h2>最新发布</h2>
+          <div class="density-toggle" role="group" aria-label="文章布局" hidden>
+            <button data-density="grid" aria-label="图文模式" title="图文模式" aria-pressed="true"><%- include('../partials/icon', {name:'grid'}) %></button>
+            <button data-density="list" aria-label="紧凑列表" title="紧凑列表" aria-pressed="false"><%- include('../partials/icon', {name:'list'}) %></button>
+          </div>
+        </div>
+        <div data-feed data-layout="grid">
           <% for (const article of feed) { %><%- include(flow ? '../themes/lumen-flow/partials/article-card' : '../partials/article-card', {article}) %><% } %>
         </div>
         <% if (typeof hasMore !== 'undefined' && hasMore) { %>

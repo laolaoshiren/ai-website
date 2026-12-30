@@ -13,14 +13,11 @@
   font-family:Georgia,"Songti SC","Noto Serif CJK SC","SimSun",serif;
 }
 .default-body .lead-default { border-bottom:3px double var(--ink); }
-.default-body .lead-kicker > span { color:var(--accent); border:1px solid; border-radius:2px; padding:3px 9px; }
+.default-body .lead-kicker > span { color:var(--accent); }
 .default-body .section-title { border-bottom:2px solid var(--ink); }
 .default-body .lead-visual { color:#97442d; }
-@media (min-width: 921px) {
-  .default-body .lead-default { grid-template-columns:minmax(0, .94fr) minmax(0, 1.16fr); }
-  .default-body .lead-default .lead-content { grid-column:1; grid-row:1; }
-  .default-body .lead-default .lead-visual { grid-column:2; grid-row:1; }
-  .default-body .story-row:not(.text-only) { grid-template-columns:minmax(0,1fr) 172px; }
-  .default-body .story-row .card-media { grid-row:1; grid-column:2; }
-  .default-body .story-row .save-article { display:none; }
+@media (min-width:921px) {
+  .default-body .lead-default { grid-template-columns:minmax(0,1.24fr) minmax(0,1fr); }
+  .default-body .lead-default .lead-visual { grid-column:1; grid-row:1; }
+  .default-body .lead-default .lead-content { grid-column:2; grid-row:1; }
 }

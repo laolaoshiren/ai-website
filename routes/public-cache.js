@@ -13,7 +13,7 @@ const publicCompression = compress({
 const assets = express.static(path.resolve(__dirname, '../public'), {
   index: false,
   setHeaders(res) {
-    if (/^(?:[a-z0-9_.-]){1,60}$/i.test(res.req.query.v || '')) {
+    if (res.req.app.enabled('view cache') && /^(?:[a-z0-9_.-]){1,60}$/i.test(res.req.query.v || '')) {
       res.set('Cache-Control', 'public, max-age=604800');
     }
   },

@@ -1,20 +1,14 @@
-/* 流光：蓝色标识、宽幅焦点图和双栏资讯流。 */
+/* 流光 · 松针绿、石墨与浅灰纸面 */
 .lf-body {
-  --accent: #3456dd;
-  --accent-soft: #edf1ff;
-  --ink: #10192b;
-  --line: #dfe4ef;
-  --paper: #fff;
-  --soft: #f4f6fb;
-  --muted: #5e687c;
-  --radius: 12px;
+  --paper:#fcfcf9; --ink:#141e1b; --accent:#006349; --accent-soft:#e0f1e9;
+  --muted:#57635e; --line:#d9ded9; --soft:#f0f3ef; --radius:10px;
 }
 [data-theme="dark"] .lf-body {
-  --accent:#93acff; --accent-soft:#222e50; --ink:#f2f5ff;
-  --paper:#10141d; --line:#2c3547; --soft:#191f2d; --muted:#adb8ce;
+  --paper:#101715; --ink:#f1f5f2; --accent:#83dfb7; --accent-soft:#18392e;
+  --muted:#abbcb3; --line:#31413a; --soft:#1c2723;
 }
-.lf-hero .lead-visual { color:#2749cf; }
-.lf-body .brand-symbol { color:var(--accent); }
-.lf-body .section-title h2::before { content:""; width:5px; height:.9em; border-radius:1px; background:var(--accent); }
-.lf-body .lead-kicker > span { color:#fff; background:#304ed4; padding:4px 10px; border-radius:5px; }
-.lf-body .lead-content h1 { text-wrap:pretty; word-break:auto-phrase; }
+.lf-body .brand-symbol,.lf-body .lead-kicker > span { color:var(--accent); }
+.lf-hero .lead-visual { color:#0c5444; }
+.lf-hero .lead-content h1 { font-weight:850; letter-spacing:-.042em; }
+.lf-body .rank-list li > span { font-family:"Segoe UI",Arial,sans-serif; font-style:normal; font-weight:650; }
+.lf-body .section-title h2::before { content:""; display:block; width:8px; aspect-ratio:1; background:var(--accent); border-radius:50%; }

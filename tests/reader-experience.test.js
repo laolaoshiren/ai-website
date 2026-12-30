@@ -44,3 +44,34 @@ for (const theme of ['builtin-default', 'lumen-flow']) {
     assert.equal(document.querySelectorAll('script[src="/js/analytics.js"]').length, 1);
   });
 }
+
+test('readers can choose a denser feed, focus on an article and return to an unobstructed directory', async () => {
+  const script = require('node:fs').readFileSync(path.resolve('public/js/theme.js'), 'utf8');
+  for (const page of ['home', 'article']) {
+    const doc = await render('lumen-flow', page, { article: { ...articles[0], content_html: '<h2>实例</h2><pre><code>const a = 2;</code></pre>' } });
+    const dom = new JSDOM(doc.documentElement.outerHTML, { runScripts: 'outside-only', url: 'https://example.org/' + page, pretendToBeVisual: true });
+    const { document } = dom.window;
+    dom.window.eval(script);
+    if (page === 'home') {
+      const list = document.querySelector('[data-density="list"]');
+      list.click();
+      assert.equal(list.getAttribute('aria-pressed'), 'true');
+      assert.equal(document.querySelector('[data-feed]').dataset.layout, 'list');
+      assert.equal(dom.window.localStorage.getItem('reader-layout'), 'list');
+      document.querySelector('[data-density="grid"]').click();
+      assert.equal(list.getAttribute('aria-pressed'), 'false');
+      assert.equal(document.querySelectorAll('[data-feed] article').length, 11);
+    } else {
+      const focus = document.querySelector('[data-focus-reading]');
+      focus.click();
+      assert.equal(focus.getAttribute('aria-pressed'), 'true');
+      assert.ok(document.body.classList.contains('focus-reading'));
+      document.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape' }));
+      assert.equal(focus.getAttribute('aria-pressed'), 'false');
+      assert.ok(document.querySelector('[data-copy-code]'));
+      assert.equal(document.querySelector('[data-article-body] code').textContent, 'const a = 2;');
+      assert.equal(document.querySelectorAll('[data-toc-compact] a').length, 1);
+    }
+    dom.window.close();
+  }
+});
