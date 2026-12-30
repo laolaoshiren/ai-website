@@ -140,7 +140,7 @@ const DEFAULT_DATA = {
     { id: 1, task_type: 'news_collector', cron_expr: '0 7,12,18 * * *', description: '每天 7/12/18 点采集资讯', enabled: 1, last_run: null },
     { id: 2, task_type: 'plan_structure', cron_expr: '0 7 1,15 * *', description: '每月1/15日 7:00 结构规划', enabled: 1, last_run: null },
     { id: 3, task_type: 'generate_content', cron_expr: '0 8,11,14,17,20,23 * * *', description: '每天 8/11/14/17/20/23 点生成文章', enabled: 1, last_run: null },
-    { id: 4, task_type: 'heartbeat', cron_expr: '*/30 * * * *', description: '每30分钟检查补充内容', enabled: 1, last_run: null },
+    { id: 4, task_type: 'heartbeat', cron_expr: '*/30 * * * *', description: '每30分钟检查运营状态并执行一项维护', enabled: 1, last_run: null },
     { id: 5, task_type: 'seo_update', cron_expr: '0 2 * * *', description: '每天 2:00 SEO 更新', enabled: 1, last_run: null },
     { id: 6, task_type: 'seo_expert_audit', cron_expr: '0 3 * * 1', description: '每周一 3:00 SEO 深度审计', enabled: 1, last_run: null },
     { id: 7, task_type: 'analyze', cron_expr: '30 22 * * *', description: '每天 22:30 数据分析', enabled: 1, last_run: null },
@@ -155,6 +155,7 @@ const DEFAULT_DATA = {
   research: [],
   revisions: [],
   maintenance: [],
+  decisions: [],
   index_jobs: [],
   crawl_stats: [],
   search_inspections: [],
@@ -271,6 +272,12 @@ function repairDatabase() {
   }
 
   const repairedSettings = ensureDefaultSettings();
+  for (const task of data.schedule) {
+    if (task.task_type === 'heartbeat' && task.description === '每30分钟检查补充内容') {
+      task.description = '检查运营状态并执行一项维护';
+      migrated = true;
+    }
+  }
   const repairedSchedules = ensureDefaultSchedules();
   const repairedProviders = repairProviderAutoDisables();
   const repairedCategories = repairExistingPageCategories();
@@ -781,11 +788,12 @@ function getAllPages(status) {
 
 function getPlannedPages(limit = 5) { return contentDb().pages.filter(p => p.status === 'planned').sort((a, b) => (a.created_at || '').localeCompare(b.created_at || '')).slice(0, limit); }
 
-function claimPlannedPages(limit = 5, workerId = 'agent', lockMinutes = 30) {
+function claimPlannedPages(limit = 5, workerId = 'agent', lockMinutes = 30, articleId = null) {
   return withLock(() => {
     const nowStr = now();
     const expiresAt = timeAfterMinutes(lockMinutes);
     const candidates = contentDb().pages
+      .filter(p => articleId === null || p.id === articleId)
       .filter(p =>
         p.status === 'planned' ||
         (p.status === 'writing' && (!p.lock_expires_at || p.lock_expires_at <= nowStr))
@@ -1046,7 +1054,7 @@ async function replaceContent(build, beforeCommit = () => {}) {
     const snapshot = {
       ...live,
       pages: structuredClone(draft.pages), categories: structuredClone(draft.categories),
-      analytics: [], research: [], revisions: [], maintenance: [], template_history: [], index_jobs: [], crawl_stats: [], search_inspections: [], search_performance: {},
+      analytics: [], research: [], revisions: [], maintenance: [], decisions: [], template_history: [], index_jobs: [], crawl_stats: [], search_inspections: [], search_performance: {},
       settings: { ...live.settings, last_strategy_notes: draft.strategy },
       _counters: { ...live._counters, categories: draft._counters.categories, pages: draft._counters.pages,
         analytics: 0, template_history: 0 },

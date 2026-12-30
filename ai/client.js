@@ -1098,6 +1098,9 @@ async function callAIWithTools(messages, options = {}, maxRounds = 3) {
  * 调用 AI 并解析 JSON 响应
  */
 async function callAIForJSON(messages, options = {}) {
+  if (require('./autonomy-executor').strictJsonMode()) {
+    options = { ...options, moa: false, temperature: Math.min(Number(options.temperature ?? 0.2), 0.2) };
+  }
   try {
     const result = await callAI(messages, { ...options, jsonMode: true });
     try {

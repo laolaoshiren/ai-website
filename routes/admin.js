@@ -417,7 +417,7 @@ router.get('/', (req, res) => {
   };
   const automationRuntimeStatus = getAutomationRuntimeStatus();
   let autonomyPlan = { snapshot: {}, actions: [] };
-  try { autonomyPlan = require('../ai/autonomy-director').buildCurrentAutonomyPlan(db.getDb()); } catch {}
+  if (agentEnabled) autonomyPlan = require('../ai/autonomy-executor').currentPlan();
   res.render('admin/dashboard', { title: '控制面板', stats, agentLogs, agentStatuses, agentRoles: AGENT_ROLES, agentRoleNames: AGENT_ROLE_NAMES, schedules, outage, rageStatus, workMode, activityBrief, autonomyPlan, agentEnabled, aiAgentEnabled: agentEnabled, automationRuntimeStatus, getConfig, csrfToken: req.session?.csrf || '', success: req.query.success, error: req.query.error });
 });
 
