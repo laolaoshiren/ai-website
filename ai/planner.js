@@ -5,7 +5,7 @@ const { callAIForJSON } = require('./client');
 const { getPlannerPrompt } = require('./prompts');
 const { getCategories, getAllPages, upsertCategory, insertPage, getAnalyticsSummary, getSetting, getPageBySlug, getCategoryBySlug } = require('../db/database');
 const { slugify } = require('./utils');
-const { getLatestNews, searchWeb } = require('./search');
+const { research } = require('./research');
 const { selectCategoriesForPlanning } = require('./category-policy');
 const { assertAIAgentEnabled, isAIAgentDisabledError, getAIAgentRuntimeEpoch } = require('./agent-control');
 
@@ -22,11 +22,11 @@ async function planStructure() {
   let latestNews = [];
   try {
     console.log('  🔍 获取最新热点资讯...');
-    latestNews = await getLatestNews(5);
-    // 如果有主题，额外搜索主题相关
-    if (site.theme) {
-      const topicNews = await searchWeb(site.theme, 3);
-      latestNews.push(...topicNews);
+    latestNews = (await research({ news: true, limit: 8 })).items;
+    if (site.theme && latestNews.length < 5) {
+      const topicNews = await research({ query: site.theme, limit: 3 });
+      const seen = new Set(latestNews.map(item => item.url));
+      latestNews.push(...topicNews.items.filter(item => !seen.has(item.url)));
     }
     assertAIAgentEnabled({ epoch: operationEpoch });
     console.log(`  ✅ 获取到 ${latestNews.length} 条最新资讯`);

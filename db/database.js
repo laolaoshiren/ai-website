@@ -14,7 +14,7 @@ const path = require('path');
 const { randomUUID } = require('node:crypto');
 const { AsyncLocalStorage } = require('node:async_hooks');
 const { createJsonStore } = require('./json-store');
-const { createDeltaStore, isProviderState } = require('./delta-store');
+const { createDeltaStore, isProviderState, mergeRecords } = require('./delta-store');
 const { allocateArticleSlug, repairMissingArticleSlugs } = require('../utils/article-slug');
 
 const DB_PATH = path.join(__dirname, '..', 'data', 'db.json');
@@ -48,6 +48,12 @@ function contentChanged(page) {
 function saveChange(table, value, extra) {
   _invalidateCache();
   if (!dirty) delta.queue(table, value, extra);
+}
+
+function saveRecords(table, rows) {
+  if (!rows.length || replacement.getStore()) return;
+  mergeRecords(getDb(), table, rows);
+  saveChange(table, rows);
 }
 
 // ============ A) 同步修改，回调内不跨 await ============
@@ -146,6 +152,7 @@ const DEFAULT_DATA = {
 
   // 分析数据
   analytics: [],
+  research: [],
   index_jobs: [],
   crawl_stats: [],
   search_inspections: [],
@@ -1027,7 +1034,7 @@ async function replaceContent(build, beforeCommit = () => {}) {
     const snapshot = {
       ...live,
       pages: structuredClone(draft.pages), categories: structuredClone(draft.categories),
-      analytics: [], template_history: [], index_jobs: [], crawl_stats: [], search_inspections: [],
+      analytics: [], research: [], template_history: [], index_jobs: [], crawl_stats: [], search_inspections: [],
       settings: { ...live.settings, last_strategy_notes: draft.strategy },
       _counters: { ...live._counters, categories: draft._counters.categories, pages: draft._counters.pages,
         analytics: 0, template_history: 0 },
@@ -1109,7 +1116,7 @@ module.exports = {
   getIndexJobs, setIndexJobs, setSearchInspections, recordCrawl,
   getPublishedPages, getPageBySlug, getPageById, getAllPages, getPlannedPages, claimPlannedPages, renewPageClaim, releasePageClaim, retryTimeAfterAttempts, repairExistingPageCategories, recoverExpiredWritingPages, repairPublishedContentQuality, insertPage, updatePage, deletePage,
   enrichPage, getStats,
-  recordAnalytics, getAnalyticsSummary,
+  recordAnalytics, getAnalyticsSummary, saveRecords,
   getSchedules, updateScheduleLastRun, getScheduleByType, addSchedule, updateSchedule, deleteSchedule,
   saveTemplateHistory, getLatestTemplateHistory, replaceContent,
   getAds, getActiveAds, addAd, updateAd, deleteAd,

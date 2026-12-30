@@ -5,6 +5,15 @@ const { randomUUID } = require('node:crypto');
 
 const REPLACE = new Set(['agent_status', 'crawl_stats', 'search_inspections', 'index_jobs', 'schedule']);
 const ROWS = new Set(['pages', 'agent_logs', 'analytics']);
+const COLLECTIONS = { research: 1200 };
+
+// 新记录排在前面。仅将本次新增或更新的条目写入增量日志。
+function mergeRecords(data, table, rows) {
+  if (!Object.hasOwn(COLLECTIONS, table) || !Array.isArray(rows) ||
+      rows.some(row => typeof row?.key !== 'string' || !row.key)) throw new Error('运营数据记录无效');
+  const incoming = new Map(rows.map(row => [row.key, row]));
+  data[table] = [...incoming.values(), ...data[table].filter(row => !incoming.has(row.key))].slice(0, COLLECTIONS[table]);
+}
 const PROVIDER_STATE = new Set([
   'last_success_at', 'last_error_type', 'last_error', 'last_error_at', 'last_model',
   'cooldown_until', 'cooldown_until_ts', 'cooldown_reason', 'disabled_reason', 'request_count', 'error_count',
@@ -17,6 +26,7 @@ function isProviderState(fields) {
 
 function apply(data, change) {
   const { table, value } = change;
+  if (Object.hasOwn(COLLECTIONS, table)) return mergeRecords(data, table, value);
   if (table === 'ai_providers' || table === 'image_providers') {
     if (!isProviderState(value.fields)) throw new Error('增量记录不能更新提供商配置');
     const provider = data[table].find(row => row.id === value.id);
@@ -140,4 +150,4 @@ function createDeltaStore(filePath, data, { checkpoint, failed }) {
   return { restore, queue, flush, resetPending, committed, close, get dirty() { return pending.length > 0 || state.cursor !== saved; } };
 }
 
-module.exports = { createDeltaStore, isProviderState };
+module.exports = { createDeltaStore, isProviderState, mergeRecords };

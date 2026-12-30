@@ -141,12 +141,12 @@ async function executeTaskInOperation(taskType, operationEpoch) {
     let result;
     switch (taskType) {
       case 'news_collector': {
-        const { getLatestNews, searchWeb } = require('../ai/search');
+        const { research } = require('../ai/research');
         logAgent('news_collector', '采集资讯', 'running', '正在从多个信息源获取最新资讯...');
-        const news = await getLatestNews(10);
+        const { items: news, stored, reused } = await research({ news: true, limit: 10, refresh: true });
         assertAIAgentEnabled({ epoch: operationEpoch });
-        logAgent('news_collector', '采集资讯', 'success', `获取到 ${news.length} 条最新资讯`);
-        result = { news: news.length };
+        logAgent('news_collector', '采集资讯', stored ? 'success' : 'failed', `收录 ${stored} 条资料，复用 ${reused} 条`);
+        result = { news: news.length, stored, reused };
         break;
       }
       case 'plan_structure': {
