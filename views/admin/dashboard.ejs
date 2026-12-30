@@ -26,17 +26,19 @@
   const tone = storageIssue || unavailable ? 'attention' : active ? 'live' : 'paused';
   const headline = storageIssue ? '数据库保存异常' : !enabled ? '只读浏览模式' : !hasProviders ? '等待配置 AI 提供商' :
     outage?.active ? '正在恢复模型连接' : active ? (runtime.rageActive ? '狂暴模式运行中' : '自动运营中') : loopEnabled ? '等待调度器恢复' : '自动循环已暂停';
-  const detail = storageIssue ? '保存失败，系统正在退避重试。' : !enabled ? 'AI 任务已停止，读者仍可浏览公开文章。' :
+  const detail = storageIssue ? '保存失败，系统正在退避重试。' : !enabled ? 'AI 任务已停止，仍可管理文章和设置。' :
     !hasProviders ? '添加可用的文字模型后即可生成内容。' : outage?.active ? '连接恢复后将自动补充内容。' :
     active ? (runtime.rageActive ? '写作并发上限为 ' + runtime.level + ' 篇。' : '已启动 ' + (runtime.cronJobs || 0) + ' 项定时任务。') :
     loopEnabled ? '自动循环已开启，调度器尚未运行。' : '可单独执行任务，定时调度已暂停。';
   const metrics = [['views','访问量'],['published','发布量'],['errors','异常记录']];
+  const bill = ui.usage || {};
+  const cost = bill.requests > bill.unpriced ? '$' + (bill.nanoUsd / 1e9).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:4}) : '—';
   const totals = [
-    ['前台可见',catalog.eligible,'数据库标记发布 ' + stats.totalArticles + ' 篇','article','/admin/articles?status=published'],
-    ['待生成',stats.totalPlanned,'草稿 ' + (stats.totalDrafts || 0) + ' 篇','clock','/admin/articles?status=planned'],
-    ['栏目',stats.totalCategories,'内容分类','folder','/admin/categories'],
     ['今日浏览',stats.todayPageviews || 0,'留存记录 ' + stats.totalPageviews + ' 次','eye','#weekly-activity'],
-    ['启用的提供商',stats.activeProviders,'共配置 ' + stats.totalProviders + ' 个','chip','/admin/providers'],
+    ['公开文章',catalog.eligible,stats.totalCategories + ' 个栏目','article','/admin/articles?status=published'],
+    ['待生成',stats.totalPlanned,'草稿 ' + (stats.totalDrafts || 0) + ' 篇','clock','/admin/articles?status=planned'],
+    ['待复核',ui.pendingReviews || 0,'资料库 ' + (ui.research || 0) + ' 条','list','/admin/maintenance'],
+    ['30 天成本',cost,bill.unpriced ? bill.unpriced + ' 次未计价' : bill.requests ? '已计价的估算费用' : '暂无模型调用','activity','/admin/usage'],
   ];
 %>
 <div class="admin-page dashboard-page">
@@ -53,16 +55,18 @@
   <% if (error) { %><div class="alert alert-error" role="alert"><%= error %></div><% } %>
   <% if (ui.storage?.recovered) { %><div class="alert alert-warning">本次启动已使用恢复副本重建主库。损坏的原文件已保留（如有）。</div><% } %>
   <% if (ui.rebuilding) { %><div class="alert alert-warning" role="status">正在生成候选内容，原站继续开放。若期间修改文章或栏目，将保留原站并放弃本次替换。</div><% } %>
+  <div class="admin-panel overview-panel">
   <%- include('dashboard-controls', { tone, headline, detail, enabled, loopEnabled }) %>
   <section class="dashboard-metric-grid" aria-label="关键指标">
     <% for (const [label,count,hint,icon,path] of totals) { %>
       <a class="metric-tile" href="<%= path %>">
-        <span><%= label %><%- include('../partials/icon',{name:icon}) %></span>
-        <strong><%= Number(count || 0).toLocaleString('zh-CN') %></strong>
+        <span><%- include('../partials/icon',{name:icon}) %><%= label %></span>
+        <strong><%= typeof count === 'string' ? count : Number(count || 0).toLocaleString('zh-CN') %></strong>
         <small><%= hint %></small>
       </a>
     <% } %>
   </section>
+  </div>
   <div class="dashboard-workspace">
     <div class="dashboard-main-column">
       <% if (activity.length) { %><%- include('dashboard-activity', {activity,metrics}) %><% } %>
@@ -91,7 +95,8 @@
       </section>
       <% if (enabled && typeof autonomyPlan !== 'undefined' && autonomyPlan.actions?.length) { %>
         <section class="admin-panel autonomy-panel">
-          <div class="panel-title-row"><h2>运营建议</h2><span class="text-muted">按优先级排列</span></div>
+          <div class="panel-title-row"><h2>维护优先级</h2><a href="/admin/maintenance?tab=decisions">执行记录 ↗</a></div>
+          <% if (!active || !autonomyPlan.scheduled) { %><p class="panel-subtle">自动维护暂停，以下为当前候选。</p><% } %>
           <% for (const task of autonomyPlan.actions) { %>
             <div class="brief-action"><span class="status-badge status-planned"><%= task.priority %></span>
               <div><strong><%= task.title %></strong><p><%= task.reason %></p></div></div>
@@ -102,14 +107,17 @@
     <aside class="dashboard-side-column">
       <section class="admin-panel search-overview">
         <div class="panel-title-row"><h2>搜索与收录</h2><a href="/admin/indexing">查看诊断 ↗</a></div>
-        <div class="search-coverage"><strong><%= catalog.eligible %></strong> / <%= stats.totalArticles %> 篇符合站内标准</div>
-        <progress aria-label="符合站内标准" max="<%= Math.max(stats.totalArticles,1) %>" value="<%= catalog.eligible %>"></progress>
+        <% const eligibleRate = stats.totalArticles ? Math.round(catalog.eligible * 100 / stats.totalArticles) : 0; %>
+        <div class="search-coverage">
+          <div class="coverage-ring" style="--ratio:<%= eligibleRate %>%"><span><%= stats.totalArticles ? eligibleRate + '%' : '—' %></span></div>
+          <div><strong>站内质量通过率</strong><p><%= catalog.eligible %> / <%= stats.totalArticles %> 篇符合站内标准</p></div>
+        </div>
         <dl>
           <div><dt><a href="/admin/articles?status=blocked">质量拦截</a></dt><dd><%= catalog.blocked %> 篇</dd></div>
           <div><dt>未检测到外部链接</dt><dd><%= catalog.withoutSources %> 篇</dd></div>
           <div><dt>等待网址推送</dt><dd><%= ui.waiting || 0 %> 条</dd></div>
         </dl>
-        <p class="panel-subtle">实际收录以搜索引擎的检查结果为准。</p>
+        <p class="panel-subtle"><%= ui.observed ? '搜索样本 · ' + ui.observed.impressions + ' 次展现，' + ui.observed.clicks + ' 次点击' : '暂无有效的搜索表现样本。' %></p>
       </section>
       <section class="admin-panel dashboard-agent-panel">
         <div class="panel-title-row"><h2>Agent 状态</h2><a href="/admin/logs">日志 ↗</a></div>

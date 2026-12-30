@@ -27,7 +27,7 @@ const FRONTEND_THEMES = [
   },
   {
     id: 'lumen-flow',
-    name: '流光科技媒体',
+    name: '流光科技媒体 GLM5.2',
     description: '松针绿与浅灰纸面，宽幅焦点图配合双栏图文和紧凑列表。文章支持专注阅读与资料对照。',
     badge: '科技',
   },

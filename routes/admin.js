@@ -409,16 +409,23 @@ router.get('/', (req, res) => {
   try { rageStatus = require('../scheduler').getRageModeStatus(); } catch {}
   const workMode = config.work_mode || 'smart';
   const activityBrief = buildActivityBrief({ logs: rawAgentLogs, stats, config });
+  const autonomyPlan = require('../ai/autonomy-executor').currentPlan();
+  const usage = require('../ai/usage').usageReport();
+  const materials = require('../ai/research').currentLibrary();
+  const search = require('../utils/search-feedback').searchFeedback();
   res.locals.overview = {
     activity: buildWeeklyActivity(db.getDb()),
     storage: db.getPersistenceStatus(),
     rebuilding: db.isRebuilding(),
     catalog: getPublicationCatalog().summary,
     waiting: db.getIndexJobs().filter(job => ['pending', 'retrying'].includes(job.state)).length,
+    pendingReviews: autonomyPlan.pendingReviews,
+    usage: usage.total,
+    research: materials.length,
+    reuse: materials.reduce((total, item) => total + item.hits, 0),
+    observed: search.available && !search.stale ? { clicks: search.clicks, impressions: search.impressions } : null,
   };
   const automationRuntimeStatus = getAutomationRuntimeStatus();
-  let autonomyPlan = { snapshot: {}, actions: [] };
-  if (agentEnabled) autonomyPlan = require('../ai/autonomy-executor').currentPlan();
   res.render('admin/dashboard', { title: '控制面板', stats, agentLogs, agentStatuses, agentRoles: AGENT_ROLES, agentRoleNames: AGENT_ROLE_NAMES, schedules, outage, rageStatus, workMode, activityBrief, autonomyPlan, agentEnabled, aiAgentEnabled: agentEnabled, automationRuntimeStatus, getConfig, csrfToken: req.session?.csrf || '', success: req.query.success, error: req.query.error });
 });
 

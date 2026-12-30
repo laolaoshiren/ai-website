@@ -24,6 +24,10 @@ document.addEventListener('submit', async event => {
     if (response.redirected) throw new Error('登录状态已过期，请重新登录。');
     const result = await response.json();
     if (!response.ok || result.error) throw new Error(result.error || '未完成操作');
+    if (form.classList.contains('rate-form') && form.elements.clear?.checked) {
+      form.querySelectorAll('input[type=number]').forEach(input => { input.value = ''; });
+      form.elements.clear.checked = false;
+    }
     message.className = 'form-result success';
     message.textContent = result.message || '已保存';
   } catch (error) {
@@ -81,9 +85,67 @@ document.addEventListener('submit', async event => {
   });
   narrow.addEventListener('change', () => setDrawer(false));
 
+  const finder = document.querySelector('[data-finder]');
+  if (finder) {
+    const field = finder.querySelector('input');
+    const links = [...finder.querySelectorAll('nav a')];
+    const filter = () => {
+      const words = field.value.toLowerCase().trim().split(/\s+/);
+      for (const link of links) link.hidden = !words.every(word => link.textContent.toLowerCase().includes(word));
+      finder.querySelector('[data-no-match]').hidden = links.some(link => !link.hidden);
+    };
+    const open = () => {
+      if (document.body.classList.contains('nav-open')) setDrawer(false);
+      field.value = '';
+      filter();
+      if (!finder.open) {
+        if (typeof finder.showModal === 'function') finder.showModal();
+        else finder.open = true;
+      }
+      field.focus();
+    };
+    document.querySelector('[data-open-finder]').addEventListener('click', open);
+    const close = () => typeof finder.close === 'function' ? finder.close() : (finder.open = false);
+    finder.querySelector('[data-close-finder]').addEventListener('click', close);
+    field.addEventListener('input', filter);
+    document.addEventListener('keydown', event => {
+      if ((event.ctrlKey || event.metaKey) && event.key?.toLowerCase() === 'k' && !event.isComposing) {
+        event.preventDefault();
+        open();
+      }
+    });
+    finder.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && !finder.close) close();
+      if (!['ArrowUp', 'ArrowDown'].includes(event.key) || event.isComposing) return;
+      const options = [field, ...links.filter(link => !link.hidden)];
+      const index = options.indexOf(document.activeElement);
+      if (index < 0) return;
+      event.preventDefault();
+      const step = event.key === 'ArrowDown' ? 1 : -1;
+      options[(index + step + options.length) % options.length].focus();
+    });
+    finder.addEventListener('click', event => {
+      if (event.target !== finder) return;
+      const bounds = finder.getBoundingClientRect();
+      if (event.clientX < bounds.left || event.clientX > bounds.right ||
+          event.clientY < bounds.top || event.clientY > bounds.bottom) close();
+    });
+  }
+
   // Ensure that sortable tables and long log values never widen the page.
   function labelAndWrap(container) {
     for (const table of container.querySelectorAll('table.admin-table')) {
+      const headers = [...(table.tHead?.rows[0]?.cells || [])];
+      if (headers.length && (table.matches('.logs-table') || table.closest('.usage-page,.maintenance-page,.search-center'))) {
+        for (const section of table.tBodies) {
+          for (const row of section.rows) {
+            [...row.cells].forEach((cell, i) => {
+              if (cell.colSpan === 1) cell.dataset.column = headers[i]?.textContent.trim() || '';
+            });
+          }
+        }
+        table.classList.add('compact-records');
+      }
       if (table.closest('.table-scroll')) continue;
       const wrap = document.createElement('div');
       wrap.className = 'table-scroll';
