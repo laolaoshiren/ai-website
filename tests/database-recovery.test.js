@@ -168,6 +168,28 @@ test('exit flushes the latest pending settings without waiting for the batch tim
   assert.deepEqual(fs.readFileSync(file), fs.readFileSync(mirror));
 });
 
+test('a process exit during a content rebuild never publishes staged pages', t => {
+  const { file } = sandbox(t);
+  const before = JSON.parse(seed(file));
+  const crash = run(file, `
+    await db.replaceContent(async () => {
+      db.addCategory('临时栏目', 'new', '', 1);
+      db.insertPage({ title: '临时文章', slug: 'uncommitted', status: 'draft' });
+      db.setSetting('last_strategy_notes', 'uncommitted');
+      db.logAgent('site_manager', '测试', 'running', 'running');
+      process.exit(19);
+    });
+  `);
+  assert.equal(crash.status, 19);
+  assert.equal(run(file).status, 0);
+  const after = JSON.parse(fs.readFileSync(file));
+  assert.deepEqual(after.categories, before.categories);
+  assert.deepEqual(after.pages, before.pages);
+  assert.equal(after.settings.last_strategy_notes, before.settings.last_strategy_notes);
+  assert.equal(after._counters.pages, before._counters.pages);
+  assert.equal(after.agent_logs.length, before.agent_logs.length + 1);
+});
+
 test('explicitly removed built-in tasks stay removed across restarts while legacy missing tasks are restored', t => {
   const { file } = sandbox(t);
   seed(file);

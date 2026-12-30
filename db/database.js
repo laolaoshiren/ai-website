@@ -12,6 +12,7 @@
  */
 const path = require('path');
 const { randomUUID } = require('node:crypto');
+const { AsyncLocalStorage } = require('node:async_hooks');
 const { createJsonStore } = require('./json-store');
 const { allocateArticleSlug, repairMissingArticleSlugs } = require('../utils/article-slug');
 
@@ -23,8 +24,20 @@ let activeSave = null;
 let dirty = false;
 let saveFailures = 0;
 let contentRevision = 0;
+const replacement = new AsyncLocalStorage();
+let rebuilding = false;
+
+// 只有重建任务及其异步子任务读写候选文章和栏目。配置、账号、日志仍使用原库。
+function contentDb() {
+  return replacement.getStore() || getDb();
+}
 
 function contentChanged() {
+  const draft = replacement.getStore();
+  if (draft) {
+    draft.revision = randomUUID();
+    return;
+  }
   contentRevision++;
   scheduleSave();
 }
@@ -283,13 +296,17 @@ async function saveDbAsync() {
 
 /** 显式保存和进程退出必须同步提交，失败时让调用方知道。 */
 function saveDb() {
+  persistNow(data);
+}
+
+function persistNow(snapshot) {
   if (!data) return;
   clearTimeout(saveTimer);
   saveTimer = null;
   activeSave = null;
   _invalidateCache();
   try {
-    store.saveSync(data);
+    store.saveSync(snapshot);
     dirty = false;
     saveFailures = 0;
   } catch (err) {
@@ -302,7 +319,11 @@ function getPersistenceStatus() {
   return { status: saveFailures ? 'retrying' : 'ok', recovered: !!store?.recovered };
 }
 
-function nextId(counter) { data._counters[counter] = (data._counters[counter] || 0) + 1; return data._counters[counter]; }
+function nextId(counter) {
+  const counters = (counter === 'pages' || counter === 'categories' ? contentDb() : data)._counters;
+  counters[counter] = (counters[counter] || 0) + 1;
+  return counters[counter];
+}
 function now() {
   return new Date().toLocaleString('sv-SE', { timeZone: 'Asia/Shanghai' }).replace('T', ' ');
 }
@@ -335,7 +356,7 @@ function publishedContentQualityIssue(page = {}) {
 }
 
 function sortedCategories(excludeId = null) {
-  return getDb().categories
+  return contentDb().categories
     .filter(c => c.id !== excludeId)
     .slice()
     .sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0) || (a.id || 0) - (b.id || 0));
@@ -355,23 +376,23 @@ function ensureFallbackCategory(excludeId = null) {
     created_at: now(),
     updated_at: now(),
   };
-  getDb().categories.push(fallback);
+  contentDb().categories.push(fallback);
   _invalidateCache();
   return fallback.id;
 }
 
 function resolveRequiredCategoryId(categoryId, excludeId = null) {
   const id = parseInt(categoryId, 10);
-  if (Number.isFinite(id) && getDb().categories.some(c => c.id === id && c.id !== excludeId)) return id;
+  if (Number.isFinite(id) && contentDb().categories.some(c => c.id === id && c.id !== excludeId)) return id;
   return ensureFallbackCategory(excludeId);
 }
 
 function repairExistingPageCategories() {
   return withLock(() => {
-    const validIds = new Set(getDb().categories.map(c => c.id));
+    const validIds = new Set(contentDb().categories.map(c => c.id));
     let repaired = 0;
 
-    for (const page of getDb().pages) {
+    for (const page of contentDb().pages) {
       if (!page.category_id || !validIds.has(page.category_id)) {
         page.category_id = resolveRequiredCategoryId(page.category_id);
         validIds.add(page.category_id);
@@ -390,7 +411,7 @@ function recoverExpiredWritingPages(reason = 'maintenance') {
     const nowStr = now();
     let recovered = 0;
 
-    for (const page of getDb().pages) {
+    for (const page of contentDb().pages) {
       if (page.status !== 'writing') continue;
       if (page.lock_expires_at && page.lock_expires_at > nowStr) continue;
       page.status = 'planned';
@@ -411,7 +432,7 @@ function repairPublishedContentQuality(reason = 'maintenance') {
     const nowStr = now();
     let repaired = 0;
 
-    for (const page of getDb().pages) {
+    for (const page of contentDb().pages) {
       const issue = publishedContentQualityIssue(page);
       if (!issue) continue;
       page.status = 'planned';
@@ -567,8 +588,15 @@ function incrementImageProviderUsage(id, success) {
 }
 
 // ============ 设置 ============
-function getSetting(key) { return getDb().settings[key] ?? null; }
+function getSetting(key) {
+  if (key === 'last_strategy_notes' && replacement.getStore()) return replacement.getStore().strategy;
+  return getDb().settings[key] ?? null;
+}
 function setSetting(key, value) {
+  if (key === 'last_strategy_notes' && replacement.getStore()) {
+    replacement.getStore().strategy = String(value);
+    return;
+  }
   return withLock(() => { getDb().settings[key] = String(value); scheduleSave(); });
 }
 function getAllSettings() { return { ...getDb().settings }; }
@@ -634,18 +662,18 @@ function recordCrawl(engine, section, status) {
 // ============ 分类 ============
 function getCategories() {
   const nowTs = Date.now();
-  if (_cache.categories.data && (nowTs - _cache.categories.ts) < CATEGORIES_TTL) {
+  if (!replacement.getStore() && _cache.categories.data && (nowTs - _cache.categories.ts) < CATEGORIES_TTL) {
     return _cache.categories.data;
   }
-  const result = getDb().categories.slice().sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0));
-  _cache.categories = { data: result, ts: nowTs };
+  const result = contentDb().categories.slice().sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0));
+  if (!replacement.getStore()) _cache.categories = { data: result, ts: nowTs };
   return result;
 }
-function getCategoryBySlug(slug) { return getDb().categories.find(c => c.slug === slug) || null; }
-function getCategoryById(id) { return getDb().categories.find(c => c.id === id) || null; }
+function getCategoryBySlug(slug) { return contentDb().categories.find(c => c.slug === slug) || null; }
+function getCategoryById(id) { return contentDb().categories.find(c => c.id === id) || null; }
 function upsertCategory(slug, name, description, sortOrder, parentId) {
   return withLock(() => {
-    const db = getDb();
+    const db = contentDb();
     const existing = db.categories.find(c => c.slug === slug);
     if (existing) {
       existing.name = name; existing.description = description || ''; existing.sort_order = sortOrder || 0; existing.parent_id = parentId || null; existing.updated_at = now();
@@ -658,58 +686,58 @@ function upsertCategory(slug, name, description, sortOrder, parentId) {
 function addCategory(name, slug, description, sortOrder) {
   return withLock(() => {
     const id = nextId('categories');
-    getDb().categories.push({ id, slug: slug || name.toLowerCase().replace(/\s+/g, '-'), name, description: description || '', sort_order: sortOrder || 0, parent_id: null, created_at: now(), updated_at: now() });
+    contentDb().categories.push({ id, slug: slug || name.toLowerCase().replace(/\s+/g, '-'), name, description: description || '', sort_order: sortOrder || 0, parent_id: null, created_at: now(), updated_at: now() });
     contentChanged();
     return id;
   });
 }
 function updateCategory(id, updates) {
   return withLock(() => {
-    const cat = getDb().categories.find(c => c.id === id);
+    const cat = contentDb().categories.find(c => c.id === id);
     if (cat) { Object.assign(cat, updates); cat.updated_at = now(); contentChanged(); }
   });
 }
 function deleteCategory(id) {
   return withLock(() => {
-    getDb().categories = getDb().categories.filter(c => c.id !== id);
+    contentDb().categories = contentDb().categories.filter(c => c.id !== id);
     // 栏目删除后，文章必须重新归属到仍然有效的栏目。
     const fallbackId = ensureFallbackCategory(id);
-    getDb().pages.filter(p => p.category_id === id).forEach(p => { p.category_id = fallbackId; p.updated_at = now(); });
+    contentDb().pages.filter(p => p.category_id === id).forEach(p => { p.category_id = fallbackId; p.updated_at = now(); });
     contentChanged();
   });
 }
 
 // ============ 文章/页面 ============
 function enrichPage(page) {
-  const cats = getDb().categories;
+  const cats = contentDb().categories;
   const cat = page.category_id ? cats.find(c => c.id === page.category_id) : null;
   return { ...page, category_name: cat?.name || null, category_slug: cat?.slug || null };
 }
 
 function getPublishedPages(limit = 50, offset = 0, categoryId = null) {
-  let pages = getDb().pages.filter(p => p.status === 'published');
+  let pages = contentDb().pages.filter(p => p.status === 'published');
   if (categoryId) pages = pages.filter(p => p.category_id === categoryId);
   pages.sort((a, b) => (b.published_at || '').localeCompare(a.published_at || ''));
   return pages.slice(offset, offset + limit).map(enrichPage);
 }
 
-function getPageBySlug(slug) { const page = getDb().pages.find(p => p.slug === slug); return page ? enrichPage(page) : null; }
-function getPageById(id) { const page = getDb().pages.find(p => p.id === id); return page ? enrichPage(page) : null; }
+function getPageBySlug(slug) { const page = contentDb().pages.find(p => p.slug === slug); return page ? enrichPage(page) : null; }
+function getPageById(id) { const page = contentDb().pages.find(p => p.id === id); return page ? enrichPage(page) : null; }
 
 function getAllPages(status) {
-  let pages = getDb().pages.slice();
+  let pages = contentDb().pages.slice();
   if (status) pages = pages.filter(p => p.status === status);
   pages.sort((a, b) => (b.created_at || '').localeCompare(a.created_at || ''));
   return pages.map(enrichPage);
 }
 
-function getPlannedPages(limit = 5) { return getDb().pages.filter(p => p.status === 'planned').sort((a, b) => (a.created_at || '').localeCompare(b.created_at || '')).slice(0, limit); }
+function getPlannedPages(limit = 5) { return contentDb().pages.filter(p => p.status === 'planned').sort((a, b) => (a.created_at || '').localeCompare(b.created_at || '')).slice(0, limit); }
 
 function claimPlannedPages(limit = 5, workerId = 'agent', lockMinutes = 30) {
   return withLock(() => {
     const nowStr = now();
     const expiresAt = timeAfterMinutes(lockMinutes);
-    const candidates = getDb().pages
+    const candidates = contentDb().pages
       .filter(p =>
         p.status === 'planned' ||
         (p.status === 'writing' && (!p.lock_expires_at || p.lock_expires_at <= nowStr))
@@ -742,7 +770,7 @@ function clearPageClaim(page) {
 // 同一写手可以多次领取同一篇文章，必须核对每次领取的唯一标识。
 function currentPageClaim(claim) {
   if (!claim?.claim_id) return null;
-  const page = getDb().pages.find(p => p.id === claim.id);
+  const page = contentDb().pages.find(p => p.id === claim.id);
   return page?.status === 'writing' && page.claim_id === claim.claim_id &&
     page.claimed_by === claim.claimed_by && page.lock_expires_at > now() ? page : null;
 }
@@ -773,8 +801,8 @@ function insertPage(page) {
     const nowStr = now();
     const categoryId = resolveRequiredCategoryId(page.category_id);
     const slug = String(page.slug || '').trim() ||
-      allocateArticleSlug(page.title, id, new Set(getDb().pages.map(item => item.slug)));
-    getDb().pages.push({
+      allocateArticleSlug(page.title, id, new Set(contentDb().pages.map(item => item.slug)));
+    contentDb().pages.push({
       id, slug, title: page.title, category_id: categoryId,
       template: page.template || 'article', summary: page.summary || '',
       content_md: page.content_md || '', content_html: page.content_html || '',
@@ -801,7 +829,7 @@ function insertPage(page) {
 
 function updatePage(id, updates) {
   return withLock(() => {
-    const page = getDb().pages.find(p => p.id === id);
+    const page = contentDb().pages.find(p => p.id === id);
     if (page) {
       if (page.status === 'writing' && updates.status && updates.status !== 'writing') clearPageClaim(page);
       if ('slug' in updates && !String(updates.slug || '').trim()) updates = { ...updates, slug: page.slug };
@@ -815,17 +843,17 @@ function updatePage(id, updates) {
 
 function deletePage(id) {
   return withLock(() => {
-    getDb().pages = getDb().pages.filter(p => p.id !== id);
+    contentDb().pages = contentDb().pages.filter(p => p.id !== id);
     contentChanged();
   });
 }
 
 function getStats() {
   const nowTs = Date.now();
-  if (_cache.stats.data && (nowTs - _cache.stats.ts) < STATS_TTL) {
+  if (!replacement.getStore() && _cache.stats.data && (nowTs - _cache.stats.ts) < STATS_TTL) {
     return _cache.stats.data;
   }
-  const db = getDb();
+  const db = contentDb();
   const nowStr = now().split(' ')[0];
   const result = {
     totalArticles: db.pages.filter(p => p.status === 'published').length,
@@ -839,7 +867,7 @@ function getStats() {
     totalAgentLogs: db.agent_logs.length,
     lastArticle: [...db.pages].reverse().find(p => p.status === 'published') || null,
   };
-  _cache.stats = { data: result, ts: nowTs };
+  if (!replacement.getStore()) _cache.stats = { data: result, ts: nowTs };
   return result;
 }
 
@@ -864,7 +892,7 @@ function recordAnalytics(input) {
 
 // D) getAnalyticsSummary — 用 Map 索引优化 O(N×M) → O(N+M)
 function getAnalyticsSummary(days = 30) {
-  const db = getDb();
+  const db = contentDb();
   const cutoff = new Date(Date.now() - days * 86400000).toISOString().replace('T', ' ').slice(0, 19);
 
   // 一次性构建 page_id -> analytics[] 索引
@@ -937,18 +965,52 @@ function saveTemplateHistory(filePath, content, changeNote) {
 }
 function getLatestTemplateHistory(filePath) { const items = getDb().template_history.filter(h => h.file_path === filePath); return items.length > 0 ? items[items.length - 1] : null; }
 
-// ============ 清除数据 ============
-function clearAllContent() {
-  return withLock(() => {
-    const db = getDb();
-    db.categories = []; db.pages = []; db.analytics = []; db.template_history = [];
-    db.index_jobs = []; db.crawl_stats = []; db.search_inspections = [];
-    db._counters.categories = 0; db._counters.pages = 0; db._counters.analytics = 0; db._counters.template_history = 0;
-    _invalidateCache();
+// 仅在候选内容通过检查并且磁盘保存成功后替换原站。中途退出无需恢复半成品。
+async function replaceContent(build, beforeCommit = () => {}) {
+  if (rebuilding) throw new Error('正在重新规划内容，请勿重复提交');
+  const live = getDb();
+  const revision = contentRevision;
+  const draft = {
+    pages: [], categories: [], analytics: [],
+    _counters: { ...live._counters },
+    ai_providers: live.ai_providers, agent_logs: live.agent_logs,
+    strategy: '', revision: randomUUID(),
+  };
+  rebuilding = true;
+  try {
+    const result = await replacement.run(draft, async () => {
+      const outcome = await build();
+      const catalog = require('../utils/publication').getPublicationCatalog();
+      if (!catalog.articles.length) throw new Error('没有通过发布检查的候选文章');
+      return outcome;
+    });
+    beforeCommit();
+    if (revision !== contentRevision || live.pages.some(page => page.status === 'writing')) {
+      throw new Error('原站内容已变更或正在写作，已放弃本次替换');
+    }
+    const snapshot = {
+      ...live,
+      pages: structuredClone(draft.pages), categories: structuredClone(draft.categories),
+      analytics: [], template_history: [], index_jobs: [], crawl_stats: [], search_inspections: [],
+      settings: { ...live.settings, last_strategy_notes: draft.strategy },
+      _counters: { ...live._counters, categories: draft._counters.categories, pages: draft._counters.pages,
+        analytics: 0, template_history: 0 },
+    };
+    store.backupBeforeReset(live);
+    try {
+      persistNow(snapshot);
+    } catch (error) {
+      // 主文件可能已替换而副本写入失败。立即回写原库，失败时仍由正常保存队列继续重试。
+      try { saveDb(); } catch {}
+      throw error;
+    }
+    Object.assign(live, snapshot);
     contentRevision++;
-    // 同步写入确保数据立即持久化
-    saveDb();
-  });
+    _invalidateCache();
+    return result;
+  } finally {
+    rebuilding = false;
+  }
 }
 
 process.on('exit', () => {
@@ -1004,13 +1066,15 @@ module.exports = {
   getSetting, setSetting, getAllSettings,
   logAgent, updateAgentLogMeta, updateAgentStatus, getAgentLogs, getAgentStatuses,
   getCategories, getCategoryBySlug, getCategoryById, upsertCategory, addCategory, updateCategory, deleteCategory,
-  getContentRevision: () => contentRevision,
+  getContentRevision: () => replacement.getStore()?.revision ?? contentRevision,
+  isStagingContent: () => !!replacement.getStore(),
+  isRebuilding: () => rebuilding,
   getIndexJobs, setIndexJobs, setSearchInspections, recordCrawl,
   getPublishedPages, getPageBySlug, getPageById, getAllPages, getPlannedPages, claimPlannedPages, renewPageClaim, releasePageClaim, retryTimeAfterAttempts, repairExistingPageCategories, recoverExpiredWritingPages, repairPublishedContentQuality, insertPage, updatePage, deletePage,
   enrichPage, getStats,
   recordAnalytics, getAnalyticsSummary,
   getSchedules, updateScheduleLastRun, getScheduleByType, addSchedule, updateSchedule, deleteSchedule,
-  saveTemplateHistory, getLatestTemplateHistory, clearAllContent,
+  saveTemplateHistory, getLatestTemplateHistory, replaceContent,
   getAds, getActiveAds, addAd, updateAd, deleteAd,
   getFriendLinks, getActiveFriendLinks, addFriendLink, updateFriendLink, deleteFriendLink,
   AGENT_LOG_RETENTION_LIMIT

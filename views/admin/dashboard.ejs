@@ -52,6 +52,7 @@
   <% if (success) { %><div class="alert alert-success" role="status"><%= success %></div><% } %>
   <% if (error) { %><div class="alert alert-error" role="alert"><%= error %></div><% } %>
   <% if (ui.storage?.recovered) { %><div class="alert alert-warning">本次启动已使用恢复副本重建主库。损坏的原文件已保留（如有）。</div><% } %>
+  <% if (ui.rebuilding) { %><div class="alert alert-warning" role="status">正在生成候选内容，原站继续开放。若期间修改文章或栏目，将保留原站并放弃本次替换。</div><% } %>
   <%- include('dashboard-controls', { tone, headline, detail, enabled, loopEnabled }) %>
   <section class="dashboard-metric-grid" aria-label="关键指标">
     <% for (const [label,count,hint,icon,path] of totals) { %>
@@ -124,7 +125,7 @@
           <% } %>
         </details>
       </section>
-      <%- include('dashboard-tasks',{enabled,hasProviders}) %>
+      <%- include('dashboard-tasks',{enabled,hasProviders,rebuilding:!!ui.rebuilding}) %>
     </aside>
   </div>
 </div>

@@ -335,21 +335,53 @@ function startScheduler() {
   return true;
 }
 
-async function coldStart() {
+async function coldStart({ replace = false } = {}) {
   assertAIAgentEnabled();
   const operationEpoch = getAIAgentRuntimeEpoch();
   return runAIAgentOperation(
-    () => coldStartInOperation(operationEpoch),
+    () => coldStartInOperation(operationEpoch, replace),
     { epoch: operationEpoch },
   );
 }
 
-async function coldStartInOperation(operationEpoch) {
+async function coldStartInOperation(operationEpoch, replace) {
   assertAIAgentEnabled({ epoch: operationEpoch });
   console.log('\n🚀 冷启动...\n');
 
-  logAgent('site_manager', '冷启动', 'running', '开始初始化网站...');
+  const action = replace ? '重新规划' : '冷启动';
+  logAgent('site_manager', action, 'running', replace ? '正在生成候选内容，原站保持可用' : '开始初始化网站...');
+  let batch;
+  try {
+    if (replace) {
+      const db = require('../db/database');
+      if (!db.getActiveAIProvider()) throw new Error('没有可用的文字 AI 提供商');
+      batch = await db.replaceContent(
+        () => generateInitialBatch(operationEpoch),
+        () => assertAIAgentEnabled({ epoch: operationEpoch })
+      );
+    } else {
+      batch = await generateInitialBatch(operationEpoch);
+    }
+  } catch (err) {
+    if (!isAIAgentDisabledError(err)) {
+      logAgent('site_manager', action, 'failed', (replace ? '原站内容已保留。' : '') + err.message, aiErrorMeta(err));
+    }
+    throw err;
+  }
 
+  assertAIAgentEnabled({ epoch: operationEpoch });
+  if (replace) {
+    require('../config').refreshConfig();
+    const { queueArticleIndexSubmission } = require('../utils/search-engine-submit');
+    for (const article of require('../utils/publication').getPublicationCatalog().articles) {
+      try { queueArticleIndexSubmission(article, { reason: 'content_reset' }); }
+      catch (err) { logAgent('seo_expert', '搜索引擎推送', 'failed', '重建文章入队失败：' + err.message); }
+    }
+  }
+  return finishColdStart(operationEpoch, action, batch);
+}
+
+async function generateInitialBatch(operationEpoch) {
   // 1. 规划
   const plannerLogId = logAgent('planner', '结构规划', 'running', '规划网站结构和内容计划...');
   const { planStructure } = require('../ai/planner');
@@ -378,7 +410,10 @@ async function coldStartInOperation(operationEpoch) {
     generated += results.filter(r => r.status === 'fulfilled' && r.value?.published).length;
     failed += results.filter(r => r.status === 'rejected').length;
   }
+  return { generated, failed };
+}
 
+async function finishColdStart(operationEpoch, action, { generated, failed }) {
   // 3. SEO
   try {
     const { updateSEO } = require('../ai/seo-agent');
@@ -405,7 +440,7 @@ async function coldStartInOperation(operationEpoch) {
   }
 
   assertAIAgentEnabled({ epoch: operationEpoch });
-  logAgent('site_manager', '冷启动', 'success', `初始化完成: ${generated} 篇成功, ${failed} 篇失败`);
+  logAgent('site_manager', action, 'success', `初始化完成: ${generated} 篇成功, ${failed} 篇失败`);
   const stats = getStats();
   console.log(`\n🎉 冷启动完成！已发布 ${stats.totalArticles} 篇文章, ${stats.totalCategories} 个栏目`);
   return stats;

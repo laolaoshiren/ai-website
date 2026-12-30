@@ -23,9 +23,9 @@
 </section>
 <details class="admin-panel danger-section">
   <summary>内容重置</summary>
-  <p>永久清空文章、栏目、访问记录及模板历史，然后重新规划。请先备份整个数据目录。</p>
-  <form method="POST" action="/admin/clear-content" onsubmit="return confirm('将永久清空全部文章、栏目、访问记录和模板历史。确认已完成备份并继续？')">
+  <p>先在后台生成候选内容，期间原站继续开放。至少一篇通过发布检查后，系统会备份原库并整体替换文章和栏目，同时重置访问记录、推送记录及模板历史。生成或保存失败会保留原站。</p>
+  <form method="POST" action="/admin/clear-content" onsubmit="return confirm('新内容通过检查后将替换全站文章和栏目，并重置相关记录。确认重新规划？')">
     <input type="hidden" name="csrf_token" value="<%= csrfToken %>">
-    <button class="btn btn-danger" <%= enabled && hasProviders ? '' : 'disabled' %>>清空内容并重新规划</button>
+    <button class="btn btn-danger" <%= enabled && hasProviders && !rebuilding ? '' : 'disabled' %>><%= rebuilding ? '正在生成候选内容' : '重新规划并替换全站内容' %></button>
   </form>
 </details>

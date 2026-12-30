@@ -68,6 +68,10 @@ function removeTemp(file) {
 function commit(file, temp) {
   fs.renameSync(temp, file);
   fs.renameSync(temp + '.recovery', file + '.recovery');
+  syncDirectory(file);
+}
+
+function syncDirectory(file) {
   if (process.platform !== 'win32') {
     const dir = fs.openSync(path.dirname(file), 'r');
     try { fs.fsyncSync(dir); } finally { fs.closeSync(dir); }
@@ -139,7 +143,19 @@ function createJsonStore(file, defaults) {
     }
   }
 
-  return { load, save, saveSync, get recovered() { return recovered; } };
+  // 管理员主动重置前单独留一份上一版，日常保存不会覆盖这个文件。
+  function backupBeforeReset(data) {
+    const temp = file + '.pending-' + randomUUID();
+    try {
+      writeSynced(temp, serialize(data));
+      fs.renameSync(temp, file + '.before-reset');
+      syncDirectory(file);
+    } finally {
+      removeTemp(temp);
+    }
+  }
+
+  return { load, save, saveSync, backupBeforeReset, get recovered() { return recovered; } };
 }
 
 module.exports = { createJsonStore };
