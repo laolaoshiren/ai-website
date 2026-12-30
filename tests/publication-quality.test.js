@@ -28,7 +28,7 @@ test('source collection discards malformed and duplicated entries and preserves 
 test('time-sensitive generated claims need collected references even when the model added a link', () => {
   const news = { ...draft, title: '今天发布的新款设备降价 20%', content_html: draft.content_html + '<a href="https://unverified.invalid">link</a>' };
   assert.ok(checkPublication(news, { generated: true, sources: [] }).includes('missing_news_source'));
-  assert.deepEqual(checkPublication(news, { generated: true, sources: [{ url: 'https://example.com' }] }), []);
+  assert.ok(checkPublication(news, { generated: true, sources: [{ url: 'https://example.com' }] }).includes('unsupported_claim'));
   assert.deepEqual(checkPublication(draft), []);
   assert.ok(checkPublication({ ...draft, summary: '太短' }).includes('weak_summary'));
 });

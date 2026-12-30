@@ -7,6 +7,7 @@ const { checkPublication, collectArticleSources, REASONS, getPublicationCatalog 
 const { marked } = require('marked');
 const { createDOMPurify } = require('./utils');
 const { research } = require('./research');
+const { auditEvidence } = require('../utils/evidence');
 const { humanizeArticleDraft } = require('./humanized-writing');
 const { withAgentLogContext } = require('./agent-log-context');
 const {
@@ -70,6 +71,8 @@ function buildQualityRetryGuidance(page = {}) {
   if (lastError.startsWith('publication_gate:')) {
     lines.push('上次未通过发布检查：' + lastError.slice(17).split(',').map(code => REASONS[code] || code).join('、'));
     lines.push('针对原因缩小范围，逐条对照资料。避免重复已发表正文，不得虚构事件或数字。');
+    const gaps = page.fact_check?.missing?.slice(0, 5).map(item => item.claim);
+    if (gaps?.length) lines.push('上稿无法与来源片段匹配，删除或核实后再写：' + gaps.join('、'));
   } else if (/style_check_failed|未达标|待写重试|等待重写/i.test(lastError)) {
     lines.push(`失败原因: ${lastError || 'style_check_failed'}`);
     lines.push('不要重复上一轮的写法。换一个更具体的切口，减少模板化小标题，多写可核查事实、场景和明确判断。');
@@ -246,6 +249,7 @@ async function generateArticle(page) {
     ...page, ...finalData, ...prepared.meta, content_html: cleanHtml,
     source_urls: JSON.stringify(sources),
   };
+  candidate.fact_check = auditEvidence(candidate, sources);
   const check = () => checkPublication(candidate, { generated: true, sources });
   let reasons = check();
 
@@ -296,6 +300,7 @@ async function generateArticle(page) {
     seo_keywords: finalData.seo_keywords || null,
     schema_json: finalData.schema_json || null,
     source_urls: candidate.source_urls,
+    fact_check: candidate.fact_check,
     status: publish ? 'published' : 'planned',
     published_at: publish ? now : null,
     next_retry_at: publish ? null : retryTimeAfterAttempts(page.attempt_count),
