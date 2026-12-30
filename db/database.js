@@ -1,5 +1,5 @@
 /**
- * 数据库封装 - 纯 JSON 文件数据库 v2
+ * 数据库封装 - JSON 双快照与 SQLite 增量日志
  * 支持多 Agent 系统、多 AI 提供商、管理日志
  *
  * 优化:
@@ -14,11 +14,13 @@ const path = require('path');
 const { randomUUID } = require('node:crypto');
 const { AsyncLocalStorage } = require('node:async_hooks');
 const { createJsonStore } = require('./json-store');
+const { createDeltaStore, isProviderState } = require('./delta-store');
 const { allocateArticleSlug, repairMissingArticleSlugs } = require('../utils/article-slug');
 
 const DB_PATH = path.join(__dirname, '..', 'data', 'db.json');
 let data = null;
 let store = null;
+let delta = null;
 let saveTimer = null;
 let activeSave = null;
 let dirty = false;
@@ -32,14 +34,20 @@ function contentDb() {
   return replacement.getStore() || getDb();
 }
 
-function contentChanged() {
+function contentChanged(page) {
   const draft = replacement.getStore();
   if (draft) {
     draft.revision = randomUUID();
     return;
   }
   contentRevision++;
-  scheduleSave();
+  if (page) saveChange('pages', page);
+  else scheduleSave();
+}
+
+function saveChange(table, value, extra) {
+  _invalidateCache();
+  if (!dirty) delta.queue(table, value, extra);
 }
 
 // ============ A) 同步修改，回调内不跨 await ============
@@ -209,13 +217,17 @@ async function initDb({ filePath = DB_PATH } = {}) {
   const loaded = store.load();
   data = loaded.data;
   try {
+    delta = createDeltaStore(filePath, data, { checkpoint: scheduleSave, failed: recordSaveFailure });
+    const restored = delta.restore();
     const repaired = repairDatabase();
-    if (loaded.needsSave || repaired) saveDb();
+    if (loaded.needsSave || repaired || restored) saveDb();
     return data;
   } catch (err) {
     // 初始化未成功，不能让定时器或退出回调提交一半的迁移。
     clearTimeout(saveTimer);
     saveTimer = null;
+    delta?.close();
+    delta = null;
     data = null;
     dirty = false;
     throw err;
@@ -278,12 +290,24 @@ function recordSaveFailure(err) {
 
 async function saveDbAsync() {
   saveTimer = null;
+  // 尚未排入 SQLite 的更改随本次完整快照提交。新事件继续排入下一批。
+  try { delta.flush(); } catch (err) {
+    // 增量介质不可用时，完整快照仍可保存所有内存数据。
+    console.warn('增量写入失败，切换到完整快照', err.code);
+    delta.resetPending();
+  }
+  clearTimeout(saveTimer);
+  saveTimer = null;
+  const cursor = data._journal.cursor;
   dirty = false;
   const task = store.save(data);
   activeSave = task;
   try {
     await task;
-    if (activeSave === task) saveFailures = 0;
+    if (activeSave === task) {
+      delta.committed(cursor);
+      saveFailures = 0;
+    }
   } catch (err) {
     if (activeSave === task) recordSaveFailure(err);
   } finally {
@@ -307,6 +331,7 @@ function persistNow(snapshot) {
   _invalidateCache();
   try {
     store.saveSync(snapshot);
+    delta.committed(snapshot._journal.cursor, true);
     dirty = false;
     saveFailures = 0;
   } catch (err) {
@@ -377,6 +402,7 @@ function ensureFallbackCategory(excludeId = null) {
     updated_at: now(),
   };
   contentDb().categories.push(fallback);
+  if (!replacement.getStore()) scheduleSave();
   _invalidateCache();
   return fallback.id;
 }
@@ -523,10 +549,14 @@ function addAIProvider(provider) {
     return id;
   });
 }
+function saveProviderState(table, id, fields) {
+  if (isProviderState(fields)) saveChange(table, { id, fields });
+  else scheduleSave();
+}
 function updateAIProvider(id, updates) {
   return withLock(() => {
     const p = getDb().ai_providers.find(p => p.id === id);
-    if (p) { Object.assign(p, updates); scheduleSave(); }
+    if (p) { Object.assign(p, updates); saveProviderState('ai_providers', id, updates); }
   });
 }
 function deleteAIProvider(id) {
@@ -537,7 +567,11 @@ function deleteAIProvider(id) {
 }
 function incrementProviderUsage(id, success) {
   const p = getDb().ai_providers.find(p => p.id === id);
-  if (p) { p.request_count = (p.request_count || 0) + 1; if (!success) p.error_count = (p.error_count || 0) + 1; scheduleSave(); }
+  if (p) {
+    p.request_count = (p.request_count || 0) + 1;
+    if (!success) p.error_count = (p.error_count || 0) + 1;
+    saveProviderState('ai_providers', id, { request_count: p.request_count, error_count: p.error_count });
+  }
 }
 
 // ============ 生图提供商 ============
@@ -569,7 +603,7 @@ function addImageProvider(provider) {
 function updateImageProvider(id, updates) {
   return withLock(() => {
     const p = getImageProviders().find(p => p.id === id);
-    if (p) { Object.assign(p, updates); scheduleSave(); }
+    if (p) { Object.assign(p, updates); saveProviderState('image_providers', id, updates); }
   });
 }
 function deleteImageProvider(id) {
@@ -583,7 +617,7 @@ function incrementImageProviderUsage(id, success) {
   if (p) {
     p.request_count = (p.request_count || 0) + 1;
     if (!success) p.error_count = (p.error_count || 0) + 1;
-    scheduleSave();
+    saveProviderState('image_providers', id, { request_count: p.request_count, error_count: p.error_count });
   }
 }
 
@@ -609,7 +643,7 @@ function logAgent(agentRole, action, status, detail, meta) {
     if (getDb().agent_logs.length > AGENT_LOG_RETENTION_LIMIT) {
       getDb().agent_logs = getDb().agent_logs.slice(-AGENT_LOG_RETENTION_LIMIT);
     }
-    scheduleSave();
+    saveChange('agent_logs', log, { keep: AGENT_LOG_RETENTION_LIMIT });
     return log.id;
   });
 }
@@ -619,14 +653,14 @@ function updateAgentLogMeta(id, meta = {}) {
     if (!log) return null;
     const currentMeta = log.meta && typeof log.meta === 'object' ? log.meta : {};
     log.meta = { ...currentMeta, ...meta };
-    scheduleSave();
+    saveChange('agent_logs', log, { keep: AGENT_LOG_RETENTION_LIMIT });
     return log;
   });
 }
 function updateAgentStatus(agentRole, status, currentTask) {
   return withLock(() => {
     getDb().agent_status[agentRole] = { status, current_task: currentTask, updated_at: now() };
-    scheduleSave();
+    saveChange('agent_status', getDb().agent_status);
   });
 }
 function getAgentLogs(limit = 50) { return getDb().agent_logs.slice(-limit).reverse(); }
@@ -636,11 +670,11 @@ function getAgentStatuses() { return getDb().agent_status; }
 function getIndexJobs() { return getDb().index_jobs; }
 function setIndexJobs(jobs) {
   getDb().index_jobs = jobs;
-  scheduleSave();
+  saveChange('index_jobs', jobs);
 }
 function setSearchInspections(results) {
   getDb().search_inspections = results.slice(0, 300);
-  scheduleSave();
+  saveChange('search_inspections', getDb().search_inspections);
 }
 function recordCrawl(engine, section, status) {
   const timestamp = now();
@@ -656,7 +690,7 @@ function recordCrawl(engine, section, status) {
   entry[section]++;
   if (status >= 400) entry.errors++;
   entry.last_seen = timestamp;
-  scheduleSave();
+  saveChange('crawl_stats', stats);
 }
 
 // ============ 分类 ============
@@ -755,7 +789,7 @@ function claimPlannedPages(limit = 5, workerId = 'agent', lockMinutes = 30) {
       page.attempt_count = (parseInt(page.attempt_count, 10) || 0) + 1;
       page.updated_at = nowStr;
     }
-    if (candidates.length > 0) scheduleSave();
+    if (!replacement.getStore()) for (const page of candidates) saveChange('pages', page);
     return candidates.map(enrichPage);
   });
 }
@@ -779,7 +813,7 @@ function renewPageClaim(claim, minutes = 45) {
   const page = currentPageClaim(claim);
   if (!page) return false;
   page.lock_expires_at = timeAfterMinutes(minutes);
-  scheduleSave();
+  if (!replacement.getStore()) saveChange('pages', page);
   return true;
 }
 
@@ -790,7 +824,7 @@ function releasePageClaim(id, updates = {}, claim) {
     Object.assign(page, updates);
     clearPageClaim(page);
     page.updated_at = now();
-    contentChanged();
+    contentChanged(page);
     return enrichPage(page);
   });
 }
@@ -822,7 +856,7 @@ function insertPage(page) {
       source_urls: page.source_urls || null,
       published_at: page.published_at || null, created_at: nowStr, updated_at: nowStr,
     });
-    contentChanged();
+    contentChanged(contentDb().pages.at(-1));
     return id;
   });
 }
@@ -836,7 +870,7 @@ function updatePage(id, updates) {
       Object.assign(page, updates);
       page.category_id = resolveRequiredCategoryId(page.category_id);
       page.updated_at = now();
-      contentChanged();
+      contentChanged(page);
     }
   });
 }
@@ -884,16 +918,18 @@ function recordAnalytics(input) {
       db.analytics = db.analytics.slice(-ANALYTICS_KEEP);
     }
 
-    db.analytics.push({ id: nextId('analytics'), page_id: input.page_id || null, page_slug: input.page_slug, event_type: input.event_type, value: input.value || null, referrer: input.referrer || null, user_agent: input.user_agent || null, ip_hash: input.ip_hash || null, created_at: now() });
-    if (input.event_type === 'pageview' && input.page_id) { const page = db.pages.find(p => p.id === input.page_id); if (page) page.view_count = (page.view_count || 0) + 1; }
-    scheduleSave();
+    const event = { id: nextId('analytics'), page_id: input.page_id || null, page_slug: input.page_slug, event_type: input.event_type, value: input.value ?? null, referrer: input.referrer || null, user_agent: input.user_agent || null, ip_hash: input.ip_hash || null, created_at: now() };
+    db.analytics.push(event);
+    const page = input.event_type === 'pageview' && input.page_id ? db.pages.find(p => p.id === input.page_id) : null;
+    if (page) page.view_count = (page.view_count || 0) + 1;
+    saveChange('analytics', event, { keep: db.analytics.length, views: page?.view_count });
   });
 }
 
 // D) getAnalyticsSummary — 用 Map 索引优化 O(N×M) → O(N+M)
 function getAnalyticsSummary(days = 30) {
   const db = contentDb();
-  const cutoff = new Date(Date.now() - days * 86400000).toISOString().replace('T', ' ').slice(0, 19);
+  const cutoff = timeAfterMinutes(-days * 1440);
 
   // 一次性构建 page_id -> analytics[] 索引
   const analyticsByPage = new Map();
@@ -908,8 +944,8 @@ function getAnalyticsSummary(days = 30) {
   return db.pages.filter(p => p.status === 'published').map(page => {
     const events = analyticsByPage.get(page.id) || [];
     const views = events.filter(a => a.event_type === 'pageview').length;
-    const timeValues = events.filter(a => a.event_type === 'time_on_page' && a.value).map(a => a.value);
-    const scrollValues = events.filter(a => a.event_type === 'scroll_depth' && a.value).map(a => a.value);
+    const timeValues = events.filter(a => a.event_type === 'time_on_page' && Number.isFinite(a.value)).map(a => a.value);
+    const scrollValues = events.filter(a => a.event_type === 'scroll_depth' && Number.isFinite(a.value)).map(a => a.value);
     return { slug: page.slug, title: page.title, category_id: page.category_id, status: page.status, views, avg_time: timeValues.length ? Math.round(timeValues.reduce((a, b) => a + b, 0) / timeValues.length * 10) / 10 : 0, avg_scroll: scrollValues.length ? Math.round(scrollValues.reduce((a, b) => a + b, 0) / scrollValues.length * 10) / 10 : 0, };
   }).sort((a, b) => b.views - a.views);
 }
@@ -919,7 +955,7 @@ function getSchedules() { return getDb().schedule; }
 function updateScheduleLastRun(id) {
   return withLock(() => {
     const s = getDb().schedule.find(s => s.id === id);
-    if (s) { s.last_run = now(); scheduleSave(); }
+    if (s) { s.last_run = now(); saveChange('schedule', getDb().schedule); }
   });
 }
 function getScheduleByType(taskType) { return getDb().schedule.find(s => s.task_type === taskType) || null; }
@@ -1014,8 +1050,9 @@ async function replaceContent(build, beforeCommit = () => {}) {
 }
 
 process.on('exit', () => {
-  if (!dirty && !activeSave) return;
-  try { saveDb(); } catch { process.exitCode = 1; }
+  try { if (dirty || activeSave || delta?.dirty) saveDb(); }
+  catch { process.exitCode = 1; }
+  finally { delta?.close(); }
 });
 
 // ============ 广告管理 ============
