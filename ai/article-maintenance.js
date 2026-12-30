@@ -14,7 +14,7 @@ const editTime = article => Date.parse(publicationTime(article.revised_at || art
 // 模型只能提名既有文章，不能提供待执行指令、目标网址或数据库字段。
 function suggestUpdates(items, agent, now = Date.now()) {
   if (!Array.isArray(items) || !items.length || db.isStagingContent()) return 0;
-  if (!['planner', 'analyzer', 'seo_expert'].includes(agent)) return 0;
+  if (!['planner', 'analyzer', 'seo_expert', 'user_tester'].includes(agent)) return 0;
   const catalog = getPublicationCatalog();
   const history = new Map(db.getDb().maintenance.map(row => [row.articleId, row]));
   const accepted = new Map();

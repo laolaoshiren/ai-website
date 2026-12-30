@@ -986,7 +986,7 @@ function getAnalyticsSummary(days = 30) {
     const views = events.filter(a => a.event_type === 'pageview').length;
     const timeValues = events.filter(a => a.event_type === 'time_on_page' && Number.isFinite(a.value)).map(a => a.value);
     const scrollValues = events.filter(a => a.event_type === 'scroll_depth' && Number.isFinite(a.value)).map(a => a.value);
-    return { slug: page.slug, title: page.title, category_id: page.category_id, status: page.status, views, avg_time: timeValues.length ? Math.round(timeValues.reduce((a, b) => a + b, 0) / timeValues.length * 10) / 10 : 0, avg_scroll: scrollValues.length ? Math.round(scrollValues.reduce((a, b) => a + b, 0) / scrollValues.length * 10) / 10 : 0, };
+    return { slug: page.slug, title: page.title, category_id: page.category_id, status: page.status, views, time_samples: timeValues.length, scroll_samples: scrollValues.length, avg_time: timeValues.length ? Math.round(timeValues.reduce((a, b) => a + b, 0) / timeValues.length * 10) / 10 : 0, avg_scroll: scrollValues.length ? Math.round(scrollValues.reduce((a, b) => a + b, 0) / scrollValues.length * 10) / 10 : 0, };
   }).sort((a, b) => b.views - a.views);
 }
 

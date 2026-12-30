@@ -177,7 +177,8 @@ async function executeTaskInOperation(taskType, operationEpoch, automatic) {
         const analyzerLogId = logAgent('analyzer', '数据分析', 'running', '正在分析流量数据...');
         result = await withAgentLogContext(analyzerLogId, () => analyzeAndAdapt());
         assertAIAgentEnabled({ epoch: operationEpoch });
-        logAgent('analyzer', '数据分析', 'success', `完成: ${result.insights} 条洞察`, aiMeta(result));
+        logAgent('analyzer', '数据分析', 'success', result.skipped ? '暂无公开文章的阅读样本，未调用模型' :
+          `完成 ${result.insights} 条洞察，${result.actions.length} 项操作`, aiMeta(result));
         break;
       }
       case 'template_review': {
