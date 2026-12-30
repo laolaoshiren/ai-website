@@ -20,7 +20,7 @@ test('prioritizes article quality when many planned pages are blocked by the sty
 
   assert.equal(actions[0].type, 'article_quality');
   assert.equal(actions[0].taskType, 'generate_content');
-  assert.match(actions[0].reason, /style_check_failed/);
+  assert.match(actions[0].reason, /3 篇文章未通过质检/);
 });
 
 test('flags provider stability when active providers have high error rates', () => {

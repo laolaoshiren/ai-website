@@ -82,9 +82,9 @@ async function writeClaimedPage(page, epoch, reviewerAction = '审核文章') {
   }
 }
 
-async function runScheduledWriting(workerId, epoch, heartbeat) {
+async function runScheduledWriting(workerId, epoch, automatic) {
   let pages = claimPlannedPages(2, workerId, 45);
-  if (!pages.length && !getPlannedPages(1).length) {
+  if (!pages.length && !getPlannedPages(1).length && (!automatic || require('../ai/autonomy-executor').scheduled('plan_structure'))) {
     const { planStructure } = require('../ai/planner');
     const logId = logAgent('planner', '补充规划', 'running', '待写文章不足，补充规划...');
     const planned = await withAgentLogContext(logId, () => planStructure());
@@ -103,25 +103,19 @@ async function runScheduledWriting(workerId, epoch, heartbeat) {
       }
     }
   }
-  if (heartbeat) {
-    const count = results.filter(item => item.published).length;
-    logAgent('site_manager', '心跳检查', pages.length && !results.length ? 'failed' : 'success',
-      pages.length ? `领取 ${pages.length} 篇，发布 ${count} 篇` : '暂无可领取的文章');
-    return { planned: pages.length, articles: getStats().totalArticles };
-  }
   return pages.length ? results : { skipped: true };
 }
 
-async function executeTask(taskType) {
+async function executeTask(taskType, { automatic = false } = {}) {
   assertAIAgentEnabled();
   const operationEpoch = getAIAgentRuntimeEpoch();
   return runAIAgentOperation(
-    () => executeTaskInOperation(taskType, operationEpoch),
+    () => executeTaskInOperation(taskType, operationEpoch, automatic),
     { epoch: operationEpoch },
   );
 }
 
-async function executeTaskInOperation(taskType, operationEpoch) {
+async function executeTaskInOperation(taskType, operationEpoch, automatic) {
   assertAIAgentEnabled({ epoch: operationEpoch });
   const task = taskInfo(taskType);
   if (!task) throw new Error(`未知任务类型: ${taskType}`);
@@ -157,8 +151,17 @@ async function executeTaskInOperation(taskType, operationEpoch) {
         break;
       }
       case 'generate_content':
+        result = await runScheduledWriting(workerId, operationEpoch, automatic);
+        break;
       case 'heartbeat':
-        result = await runScheduledWriting(workerId, operationEpoch, taskType === 'heartbeat');
+        result = await require('../ai/autonomy-executor').executeAutonomy({
+          automatic,
+          rewrite: async articleId => {
+            const [page] = claimPlannedPages(1, workerId, 45, articleId);
+            return page && writeClaimedPage(page, operationEpoch);
+          },
+        });
+        if (result.state === 'idle') logAgent('site_manager', '心跳检查', 'success', '当前没有到期的维护任务');
         break;
       case 'seo_update': {
         const { updateSEO } = require('../ai/seo-agent');
@@ -255,7 +258,7 @@ function syncCronJobs() {
     try {
       await runAIAgentOperation(async () => {
         assertAIAgentEnabled({ epoch });
-        await executeTask(taskType);
+        await executeTask(taskType, { automatic: true });
         assertAIAgentEnabled({ epoch });
         if (current()) updateScheduleLastRun(id);
       }, { epoch });
@@ -292,9 +295,10 @@ function startScheduler() {
       try {
         await runAIAgentOperation(async () => {
           assertAIAgentEnabled({ epoch: schedulerEpoch });
+          if (!require('../ai/autonomy-executor').scheduled('generate_content')) return;
           console.log('🔄 故障恢复：自动触发内容生成...');
           logAgent('site_manager', '故障恢复', 'running', 'AI 提供商已恢复，自动补充内容');
-          await executeTask('generate_content');
+          await executeTask('generate_content', { automatic: true });
           assertAIAgentEnabled({ epoch: schedulerEpoch });
           logAgent('site_manager', '故障恢复', 'success', '故障恢复补偿完成');
         }, { epoch: schedulerEpoch });
@@ -320,9 +324,9 @@ function startScheduler() {
       await runAIAgentOperation(async () => {
         assertAIAgentEnabled({ epoch: schedulerEpoch });
         const planned = getPlannedPages(3);
-        if (planned.length > 0) {
+        if (planned.length > 0 && require('../ai/autonomy-executor').scheduled('generate_content')) {
           console.log('\n🚀 启动时自动补充内容...');
-          await executeTask('generate_content');
+          await executeTask('generate_content', { automatic: true });
         }
       }, { epoch: schedulerEpoch });
     } catch (err) {

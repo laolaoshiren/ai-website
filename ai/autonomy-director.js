@@ -4,7 +4,7 @@ function countWhere(items = [], predicate) {
 
 function averageEventValue(analytics = [], eventType) {
   const values = analytics
-    .filter(event => event.event_type === eventType)
+    .filter(event => event.event_type === eventType && event.value != null)
     .map(event => Number(event.value))
     .filter(Number.isFinite);
   if (values.length === 0) return null;
@@ -17,11 +17,13 @@ function providerErrorRate(provider = {}) {
   return Number(provider.error_count || 0) / requests;
 }
 
-function buildAutonomySnapshot(db = {}) {
+function buildAutonomySnapshot(db = {}, now = Date.now()) {
+  const since = days => new Date(now - days * 86400000).toLocaleString('sv-SE', { timeZone: 'Asia/Shanghai' });
+  const logCutoff = since(1), analyticsCutoff = since(30);
   const pages = db.pages || [];
-  const analytics = db.analytics || [];
+  const analytics = (db.analytics || []).filter(event => !event.created_at || event.created_at >= analyticsCutoff);
   const providers = db.ai_providers || [];
-  const logs = db.agent_logs || [];
+  const logs = (db.agent_logs || []).filter(log => !log.created_at || log.created_at >= logCutoff);
   const qualityBlocked = countWhere(pages, page =>
     page.status === 'planned' && /style_check_failed|content_quality_repair|publication_gate/i.test(String(page.last_error || ''))
   );
@@ -54,13 +56,13 @@ function buildAutonomySnapshot(db = {}) {
 function planAutonomyActions(snapshot = {}) {
   const actions = [];
 
-  if (snapshot.qualityBlocked >= 3) {
+  if (snapshot.qualityBlocked >= 1) {
     actions.push({
       type: 'article_quality',
       priority: 95,
       taskType: 'generate_content',
       title: '优先修复低质待重写文章',
-      reason: `${snapshot.qualityBlocked} 篇 planned 文章卡在 style_check_failed，需要带失败原因重写。`,
+      reason: `${snapshot.qualityBlocked} 篇文章未通过质检，按失败原因和重试时间逐篇修复。`,
     });
   }
 
@@ -68,7 +70,7 @@ function planAutonomyActions(snapshot = {}) {
     actions.push({
       type: 'json_reliability',
       priority: 88,
-      taskType: 'generate_content',
+      taskType: 'heartbeat',
       title: '降低 JSON 输出失败',
       reason: `最近有 ${snapshot.jsonFailures} 次 JSON/空响应失败，应优先使用健康模型并严格输出格式。`,
     });
@@ -79,9 +81,9 @@ function planAutonomyActions(snapshot = {}) {
     actions.push({
       type: 'provider_health',
       priority: 84,
-      taskType: 'provider_maintenance',
+      taskType: 'heartbeat',
       title: '处理高失败率 AI Provider',
-      reason: `${names} 错误率超过 50%，应降权、停用或检查密钥。`,
+      reason: `${names} 近期失败记录偏多，有可用替补时暂时降低优先级。`,
     });
   }
 
@@ -94,8 +96,8 @@ function planAutonomyActions(snapshot = {}) {
       type: 'retention',
       priority: 72,
       taskType: 'template_review',
-      title: '优化阅读路径和相关推荐',
-      reason: `平均停留 ${Math.round(snapshot.avgTimeOnPage || 0)} 秒，平均滚动 ${Math.round(snapshot.avgScrollDepth || 0)}%，需要增强留存入口。`,
+      title: '检查阅读路径和模板',
+      reason: `平均停留 ${Math.round(snapshot.avgTimeOnPage || 0)} 秒，平均滚动 ${Math.round(snapshot.avgScrollDepth || 0)}%。`,
     });
   }
 
@@ -112,17 +114,7 @@ function planAutonomyActions(snapshot = {}) {
   return actions.sort((a, b) => b.priority - a.priority).slice(0, 6);
 }
 
-function buildCurrentAutonomyPlan(db) {
-  const snapshot = buildAutonomySnapshot(db);
-  return {
-    snapshot,
-    actions: planAutonomyActions(snapshot),
-    generated_at: new Date().toLocaleString('sv-SE', { timeZone: 'Asia/Shanghai' }).replace('T', ' '),
-  };
-}
-
 module.exports = {
   buildAutonomySnapshot,
   planAutonomyActions,
-  buildCurrentAutonomyPlan,
 };
