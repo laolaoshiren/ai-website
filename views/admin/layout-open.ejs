@@ -2,10 +2,11 @@
  const currentAdminPath = typeof currentPath === 'string' ? currentPath : '/admin';
  const consoleTitle = typeof siteTitle === 'string' && siteTitle ? siteTitle : 'AI 智能网站';
  const navGroups = [
-   ['概览', [['/admin','控制面板','dashboard'], ['/admin/maintenance','内容维护','list'], ['/admin/indexing','搜索与收录','globe'], ['/admin/usage','用量与成本','activity']]],
-   ['内容', [['/admin/articles','文章管理','article'], ['/admin/categories','栏目管理','folder'], ['/admin/templates','模板设置','theme'], ['/admin/ads','广告管理','sound'], ['/admin/friend-links','友情链接','link']]],
+   ['运营', [['/admin','控制面板','dashboard'], ['/admin/indexing','搜索与收录','globe'], ['/admin/usage','用量与成本','activity']]],
+   ['内容', [['/admin/articles','文章管理','article'], ['/admin/maintenance','内容维护','list'], ['/admin/categories','栏目管理','folder'], ['/admin/templates','模板设置','theme']]],
    ['自动运营', [['/admin/providers','AI 提供商','chip'], ['/admin/model-rankings','模型排行','chart'], ['/admin/schedules','定时任务','calendar'], ['/admin/logs','Agent 日志','logs']]],
    ['系统', [['/admin/settings','系统设置','settings'], ['/admin/backup','备份还原','backup'], ['/admin/update','系统更新','refresh']]],
+   ['扩展', [['/admin/ads','广告管理','sound'], ['/admin/friend-links','友情链接','link']]],
  ];
  const isCurrentSection = path => currentAdminPath === path || (path !== '/admin' && currentAdminPath.startsWith(path + '/'));
  const section = navGroups.find(group => group[1].some(item => isCurrentSection(item[0])));
@@ -28,13 +29,14 @@
       </div>
       <nav class="sidebar-nav" aria-label="后台功能">
         <% for (const [group, items] of navGroups) { %>
-          <section><h2><%= group %></h2>
+          <% if (group === '扩展') { %><details class="nav-extra" <%= section?.[0] === group ? 'open' : '' %>><summary>更多管理</summary>
+          <% } else { %><section><h2><%= group %></h2><% } %>
           <% for (const [path, label, icon] of items) { %>
             <a href="<%= path %>" class="sidebar-link<%= isCurrentSection(path) ? ' active' : '' %>" <%- isCurrentSection(path) ? 'aria-current="page"' : '' %>>
               <%- include('../partials/icon', {name:icon}) %><span><%= label %></span>
             </a>
           <% } %>
-          </section>
+          <% if (group === '扩展') { %></details><% } else { %></section><% } %>
         <% } %>
       </nav>
       <div class="sidebar-account">
@@ -48,8 +50,26 @@
         <button type="button" class="console-icon open-sidebar" aria-controls="console-nav" aria-expanded="false" aria-label="展开导航"><%- include('../partials/icon',{name:'menu'}) %></button>
         <div class="console-crumb"><span><%= section ? section[0] : '运营后台' %></span><i>/</i><strong><%= title %></strong></div>
         <div class="console-tools">
+          <button type="button" class="finder-open" aria-label="查找功能或文章" data-open-finder aria-haspopup="dialog">
+            <%- include('../partials/icon',{name:'search'}) %><span>查找功能或文章</span><kbd>Ctrl K</kbd>
+          </button>
           <a href="/" target="_blank" rel="noopener"><%- include('../partials/icon',{name:'diagonal'}) %>查看网站</a>
           <button type="button" class="console-icon" data-console-mode aria-label="切换明暗模式"><%- include('../partials/icon',{name:'moon'}) %><%- include('../partials/icon',{name:'sun'}) %></button>
         </div>
       </header>
+      <dialog class="console-finder" data-finder aria-labelledby="finder-heading">
+        <div class="panel-title-row"><h2 id="finder-heading">快速查找</h2>
+          <button class="console-icon" type="button" aria-label="关闭查找" data-close-finder><%- include('../partials/icon',{name:'close'}) %></button>
+        </div>
+        <form action="/admin/articles" role="search">
+          <input type="search" name="q" maxlength="150" aria-label="查找功能或文章" placeholder="输入功能名称，或回车搜索文章" autocomplete="off">
+          <button class="btn btn-primary" type="submit">搜文章</button>
+        </form>
+        <nav aria-label="匹配的功能">
+          <% for (const [group, items] of navGroups) { for (const [path, label, icon] of items) { %>
+            <a href="<%= path %>"><%- include('../partials/icon', {name:icon}) %><%= label %><small><%= group %></small></a>
+          <% } } %>
+        </nav>
+        <p class="panel-subtle" data-no-match hidden>没有匹配的功能，按回车搜索文章。</p>
+      </dialog>
       <main class="admin-main" id="console-main" tabindex="-1">

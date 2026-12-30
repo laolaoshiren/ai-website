@@ -5,7 +5,7 @@
       ['news_collector','采集资讯','globe'], ['plan_structure','规划选题','list'],
       ['generate_content','生成文章','article'], ['seo_update','收录检查','search'],
       ['seo_expert_audit','SEO 审计','check'], ['analyze','分析数据','chart'],
-      ['user_test','用户测评','eye'],
+      ['user_test','体验评估','eye'], ['heartbeat','运营维护','activity'],
     ]) { const disabled = !enabled || (!hasProviders && !['seo_update','news_collector'].includes(task)); %>
       <form method="POST" action="/admin/trigger/<%= task %>" data-dashboard-action>
         <input type="hidden" name="csrf_token" value="<%= csrfToken %>">

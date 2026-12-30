@@ -10,10 +10,18 @@
   <% for (const [key, label] of metrics) {
     const max = Math.max(1, ...activity.map(day => day[key]));
     const total = activity.reduce((sum, day) => sum + day[key], 0);
+    const line = activity.map((day, i) => (50 + i*100) + ',' + (140 - day[key] * 140 / max).toFixed(2)).join(' ');
   %>
     <div data-plot="<%= key %>" <%= key === 'views' ? '' : 'hidden' %>>
       <div class="chart-label"><strong><%= total.toLocaleString('zh-CN') %></strong> <%= label %><span>按北京时间汇总</span></div>
       <div class="chart" aria-label="每天的<%= label %>" role="list">
+        <svg viewBox="0 0 700 140" aria-hidden="true" preserveAspectRatio="none" class="trend-line">
+          <defs><linearGradient id="fill-<%= key %>" x1="0" x2="0" y1="0" y2="1">
+            <stop offset="0" stop-color="currentColor" stop-opacity=".21"/><stop offset="1" stop-color="currentColor" stop-opacity=".01"/>
+          </linearGradient></defs>
+          <polygon points="50,140 <%= line %> 650,140" fill="url(#fill-<%= key %>)"/>
+          <polyline points="<%= line %>" stroke="currentColor" stroke-width="2.5" fill="none" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>
+        </svg>
         <% for (const day of activity) { %>
           <div class="chart-day" role="listitem" aria-label="<%= day.date %>，<%= label %> <%= day[key] %>">
             <div class="chart-bar" style="--value:<%= (day[key] / max * 100).toFixed(2) %>%" title="<%= day.date %> · <%= day[key] %>">

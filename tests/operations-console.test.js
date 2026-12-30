@@ -47,3 +47,28 @@ test('operations menu shows a single current page and opens and closes with acce
   assert.equal(document.activeElement, menu);
   window.close();
 });
+
+test('quick navigation filters only safe admin read destinations with a separate article search', async () => {
+  const html = await ejs.renderFile(path.join(__dirname, '../views/admin/layout-open.ejs'), {
+    currentPath: '/admin/usage', title: '用量与成本', siteTitle: '演示站点',
+  });
+  const { window } = new JSDOM(html, { runScripts: 'outside-only', url: 'https://example.com/admin/usage' });
+  window.matchMedia = () => ({ matches: false, addEventListener() {} });
+  window.eval(fs.readFileSync(path.join(__dirname, '../public/js/admin.js'), 'utf8'));
+  const { document } = window;
+  const dialog = document.querySelector('dialog[data-finder]');
+  const field = dialog.querySelector('input[type=search]');
+  document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'k', ctrlKey: true, cancelable: true }));
+  assert.equal(dialog.open, true);
+  assert.equal(document.activeElement, field);
+  field.value = '维护';
+  field.dispatchEvent(new window.Event('input'));
+  const visible = [...dialog.querySelectorAll('a')].filter(a => !a.hidden);
+  assert.equal(visible.length, 1);
+  assert.equal(visible[0].pathname, '/admin/maintenance');
+  assert.equal(dialog.querySelector('form').getAttribute('action'), '/admin/articles');
+  assert.equal(dialog.querySelectorAll('a[href*="logout"],a[href*="trigger"]').length, 0);
+  field.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+  assert.equal(document.activeElement, visible[0]);
+  window.close();
+});
