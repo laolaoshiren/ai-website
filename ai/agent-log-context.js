@@ -22,6 +22,15 @@ function withAgentLogContext(logId, fn) {
   return storage.run({ ...current, logIds: nextLogIds }, fn);
 }
 
+function withUsageContext({ articleId, taskType }, fn) {
+  const current = storage.getStore() || {};
+  return storage.run({
+    ...current,
+    articleId: articleId ?? current.articleId,
+    taskType: taskType || current.taskType,
+  }, fn);
+}
+
 function getAgentLogContext() {
   const current = storage.getStore() || {};
   const logIds = normalizeLogIds(current.logIds || []);
@@ -34,5 +43,6 @@ function getAgentLogContext() {
 
 module.exports = {
   withAgentLogContext,
+  withUsageContext,
   getAgentLogContext,
 };

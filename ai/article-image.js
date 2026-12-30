@@ -247,8 +247,11 @@ async function callImageProvider(provider, prompt, options = {}) {
     keyCursor.set(`provider:${provider.id || provider.name}:key`, (keyIndex + 1) % keys.length);
 
     for (let providerAttempt = 0; providerAttempt < attemptsPerKey; providerAttempt += 1) {
+      const usageEntry = { provider, model, kind: 'image', task: 'image_generation', articleId: options.articleId };
+      let submitted = false, recorded = false;
       try {
         assertAIAgentEnabled({ epoch: operationEpoch });
+        submitted = true;
         const response = await fetchImpl(normalizeImageEndpoint(provider.base_url), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiKey}` },
@@ -274,6 +277,8 @@ async function callImageProvider(provider, prompt, options = {}) {
         const data = await response.json();
         assertAIAgentEnabled({ epoch: operationEpoch });
         const parsed = parseImageData(data);
+        recorded = true;
+        require('./usage').recordUsage({ ...usageEntry, ok: true, images: data.data?.length || 1, usage: data.usage });
         let buffer = parsed.buffer;
         let sourceUrl = parsed.url || null;
         let mimeType = '';
@@ -294,6 +299,7 @@ async function callImageProvider(provider, prompt, options = {}) {
           model,
         };
       } catch (err) {
+        if (submitted && !recorded) require('./usage').recordUsage({ ...usageEntry, ok: false });
         try { assertAIAgentEnabled({ epoch: operationEpoch }); } catch (controlErr) { throw controlErr; }
         if (isAIAgentDisabledError(err)) throw err;
         lastError = err;

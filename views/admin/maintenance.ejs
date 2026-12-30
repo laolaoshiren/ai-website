@@ -1,0 +1,60 @@
+<%- include('layout-open') %>
+<%
+  const dateTime = value => value ? new Date(value).toLocaleString('sv-SE', { timeZone: 'Asia/Shanghai' }).slice(0,16) : '—';
+  const states = { updated: '已修订', deferred: '已推迟', running: '执行中', applied: '已执行', failed: '失败', skipped: '已跳过', conflict: '原稿已变化', cancelled: '已取消', busy: '任务进行中' };
+%>
+<div class="admin-page maintenance-page">
+  <div class="page-header-bar">
+    <div><h1>内容维护</h1><p class="text-muted">复核资料、修订旧文并保留历史版本。</p></div>
+    <a class="btn btn-outline" href="/admin/schedules">查看调度</a>
+  </div>
+  <div class="metric-grid">
+    <div class="metric-tile"><span>待复核</span><strong><%= pending %></strong><small>按时效和搜索表现排序</small></div>
+    <div class="metric-tile"><span>采集资料</span><strong><%= collected %></strong><small>当前站点方向 · 复用 <%= hits %> 次</small></div>
+    <div class="metric-tile"><span>有数字或引语对照的文章</span><strong><%= matched %></strong><small>仅统计公开文章</small></div>
+    <div class="metric-tile"><span>保留版本</span><strong><%= revisions %></strong><small>每篇最多 3 版 · 全站 300 版</small></div>
+  </div>
+  <section class="admin-panel">
+    <nav class="editorial-tabs" aria-label="维护视图">
+      <% for (const [key, label] of Object.entries(tabs)) { %><a href="/admin/maintenance?tab=<%= key %>" <%- tab === key ? 'aria-current="page"' : '' %>><%= label %></a><% } %>
+    </nav>
+    <form method="get" action="/admin/maintenance" class="editorial-filter">
+      <input type="hidden" name="tab" value="<%= tab %>">
+      <input aria-label="搜索当前列表" type="search" name="q" value="<%= q %>" placeholder="搜索当前列表" maxlength="80">
+      <button type="submit" class="btn btn-outline">搜索</button>
+      <% if (q) { %><a href="/admin/maintenance?tab=<%= tab %>">清除</a><% } %>
+      <small><%= pagination.totalItems %> 条</small>
+    </form>
+    <% if (tab === 'history') { %><p class="text-muted">每篇文章显示最近一次维护结果。打开文章可查看已保存版本。</p><% } %>
+    <% if (!rows.length) { %><p class="empty-state"><%= q ? '没有符合条件的记录。' : ({ queue:'暂无到期的文章。', history:'尚无维护记录。', research:'尚未采集到资料。采集及写作任务会自动积累资料。', decisions:'尚无自主维护动作。' })[tab] %></p>
+    <% } else if (tab === 'research') { %>
+      <table class="admin-table">
+        <thead><tr><th>资料与原文</th><th>来源</th><th>原文时间</th><th>采集时间</th><th>复用</th></tr></thead>
+        <tbody><% for (const row of rows) { %><tr>
+          <td><a href="<%= row.url %>" target="_blank" rel="noreferrer noopener"><%= row.title %> ↗</a>
+            <% if (row.snippet) { %><details><summary>摘要</summary><p><%= row.snippet %></p></details><% } %></td>
+          <td><%= row.source || '—' %></td><td><%= row.date ? dateTime(row.date) : '未知' %></td>
+          <td><%= dateTime(row.fetched) %></td><td><%= row.hits %> 次</td>
+        </tr><% } %></tbody>
+      </table>
+    <% } else { %>
+      <table class="admin-table">
+        <thead><tr><th><%= tab === 'decisions' ? '执行动作' : '文章' %></th><th><%= tab === 'queue' ? '原因' : '执行结果' %></th>
+          <% if (tab !== 'queue') { %><th>执行时间</th><th>下次评估</th><% } else { %><th>距上次修订或发布</th><% } %></tr></thead>
+        <tbody><% for (const row of rows) { %>
+          <tr>
+            <td><% if (row.articleId && tab !== 'decisions') { %><a href="/admin/articles/<%= row.articleId %>/edit"><%= row.title %></a><% } else { %><%= row.title %><% } %></td>
+            <% if (tab === 'queue') { %>
+              <td><%= row.reason %><% if (row.query) { %><small><%= row.query %></small><% } %></td><td><%= row.age %> 天</td>
+            <% } else { %>
+              <td><strong><%= row.state === 'running' && row.nextAt < now ? '执行中断' : states[row.state] || '—' %></strong><small><%= row.detail || '' %></small></td>
+              <td><%= dateTime(row.at) %></td><td><%= dateTime(row.nextAt) %></td>
+            <% } %>
+          </tr>
+        <% } %></tbody>
+      </table>
+    <% } %>
+    <%- include('../partials/pagination', { pagination }) %>
+  </section>
+</div>
+<%- include('layout-close') %>

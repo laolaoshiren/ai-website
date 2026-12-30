@@ -5,7 +5,7 @@ const { randomUUID } = require('node:crypto');
 
 const REPLACE = new Set(['agent_status', 'crawl_stats', 'search_inspections', 'index_jobs', 'schedule', 'search_performance']);
 const ROWS = new Set(['pages', 'agent_logs', 'analytics']);
-const COLLECTIONS = { research: 1200, revisions: 300, maintenance: 5000, decisions: 100 };
+const COLLECTIONS = { research: 1200, revisions: 300, maintenance: 5000, decisions: 100, usage: 30000 };
 
 // 新记录排在前面。仅将本次新增或更新的条目写入增量日志。
 function mergeRecords(data, table, rows) {
